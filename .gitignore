@@ -1,0 +1,8 @@
+node_modules/
+.wrangler/
+.tanstack/
+dist/
+.dev.vars*
+.env*
+_my/
+src/routeTree.gen.ts
