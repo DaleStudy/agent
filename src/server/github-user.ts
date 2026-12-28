@@ -14,13 +14,15 @@ export async function retry<T>(run: () => Promise<T>) {
     }
   }
 }
-export function githubAs(user: Account): Send {
+export function githubAs(user: Pick<Account, "token">, signal?: AbortSignal): Send {
   return (path, data) =>
     fetch(`https://api.github.com/${path}`, {
       method: data ? "POST" : "GET",
       redirect: "manual",
       cache: "no-store",
-      signal: AbortSignal.timeout(8000),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
+        : AbortSignal.timeout(8000),
       headers: {
         "User-Agent": "DaleStudy-agent",
         Authorization: `Bearer ${user.token}`,

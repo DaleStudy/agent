@@ -80,6 +80,17 @@ it("limits quota retries to GET requests for public DaleStudy repositories witho
         })),
       );
     paths.push(url.pathname + decodeURIComponent(url.search));
+    if (url.pathname.endsWith("/timeline"))
+      return Response.json([
+        { event: "cross-referenced", source: { title: "secret" } },
+        {
+          event: "review_requested",
+          requested_reviewer: { login: "user", type: "User", email: "secret" },
+        },
+      ]);
+    if (url.pathname.endsWith("/requested_reviewers"))
+      return Response.json({ users: [], teams: [] });
+    if (url.pathname.endsWith("/comments")) return Response.json([]);
     return Response.json({ tree: [] }, { headers: { "Set-Cookie": "unsafe" } });
   });
   const login = await previewAuth(
@@ -104,6 +115,9 @@ it("limits quota retries to GET requests for public DaleStudy repositories witho
   const tree = "repos/DaleStudy/coffee/git/trees/main?recursive=1";
   for (const path of [
     "repos/DaleStudy/secret/issues/1",
+    "repos/DaleStudy/secret/issues/1/timeline",
+    "orgs/DaleStudy/teams/leetcode09/memberships/applicant",
+    "graphql",
     "repos/DaleStudy/coffee/contents/a",
     "repos/DaleStudy/coffee/git/trees/..",
     "search/issues?q=org:DaleStudy+is:issue+in:title+is:private",
@@ -124,4 +138,19 @@ it("limits quota retries to GET requests for public DaleStudy repositories witho
     `/${tree}`,
     "/search/issues?q=repo:DaleStudy/coffee+is:issue+in:title+sample+is:public",
   ]);
+
+  const root = "repos/DaleStudy/coffee";
+  const events = await read(`${root}/issues/1/timeline?page=2&unknown=1`);
+  expect(await events.json()).toEqual([
+    { event: "cross-referenced" },
+    { event: "review_requested", requested_reviewer: { login: "user", type: "User" } },
+  ]);
+  expect(paths.at(-1)).toBe(`/${root}/issues/1/timeline?page=2`);
+  expect((await read(`${root}/pulls/1/requested_reviewers`)).status).toBe(200);
+  for (const kind of ["issues", "pulls"]) {
+    expect((await read(`${root}/${kind}/comments?since=2026-12-01&direction=desc`)).status).toBe(
+      200,
+    );
+    expect(paths.at(-1)).toContain("since=2026-12-01&direction=desc");
+  }
 });

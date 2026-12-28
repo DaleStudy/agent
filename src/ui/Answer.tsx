@@ -21,7 +21,8 @@ function trusted(source?: Source) {
       url.origin === "https://github.com" &&
       !url.username &&
       !url.password &&
-      /^\/DaleStudy\//i.test(url.pathname)
+      (/^\/DaleStudy\//i.test(url.pathname) ||
+        /^\/orgs\/DaleStudy\/projects\/[1-9]\d*$/.test(url.pathname))
     );
   } catch {
     return false;
