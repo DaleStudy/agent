@@ -1,7 +1,8 @@
 import { type AuthEnv, authenticate, issueToken } from "./auth";
+import { assignment, comment, request as event } from "./github-activity-data";
 
 const repoPath =
-  /^repos\/DaleStudy\/([\w.-]+)\/(?:issues(?:\/\d+(?:\/comments)?)?|pulls\/\d+\/(?:reviews|comments)|git\/trees\/[\w.-]+)$/;
+  /^repos\/DaleStudy\/([\w.-]+)\/(?:issues(?:\/\d+(?:\/(?:comments|timeline))?)?|(?:issues|pulls)\/comments|pulls\/\d+\/(?:reviews|comments|requested_reviewers)|git\/trees\/[\w.-]+)$/;
 const searchScope =
   /^(?:repo:DaleStudy\/([\w.-]+)|org:DaleStudy) is:issue (?:in:title(?:,body,comments)? |is:open archived:false updated:<=\d{4}-\d\d-\d\d )[\p{L}\p{N} -]*$/u;
 
@@ -21,7 +22,16 @@ export async function publicRead(request: Request, env: AuthEnv) {
   if (!token) return denied();
   const url = new URL(`https://api.github.com/${route}`);
   if (search) url.searchParams.set("q", `${match[0]} is:public`);
-  for (const key of ["per_page", "sort", "order", "state", "recursive"]) {
+  for (const key of [
+    "per_page",
+    "sort",
+    "order",
+    "state",
+    "recursive",
+    "page",
+    "since",
+    "direction",
+  ]) {
     const value = params.get(key);
     if (value) url.searchParams.set(key, value);
   }
@@ -31,6 +41,18 @@ export async function publicRead(request: Request, env: AuthEnv) {
     cache: "no-store",
     signal: request.signal,
   });
+  const projection = /\/issues\/\d+\/timeline$/.test(route)
+    ? event.array()
+    : /\/pulls\/\d+\/requested_reviewers$/.test(route)
+      ? assignment
+      : /\/(issues|pulls)\/comments$/.test(route)
+        ? comment.array()
+        : null;
+  if (res.ok && projection) {
+    const data = projection.safeParse(await res.json());
+    if (!data.success) return denied();
+    return Response.json(data.data, { headers: { "Cache-Control": "no-store" } });
+  }
   return new Response(res.ok ? res.body : null, {
     status: res.status,
     headers: { "Cache-Control": "no-store", "Content-Type": "application/json" },

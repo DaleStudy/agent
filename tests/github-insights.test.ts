@@ -1,5 +1,7 @@
 import { expect, it, vi } from "vitest";
+import { discordLink } from "../src/protocol";
 import { githubInsights } from "../src/server/github-insights";
+import { research } from "../src/server/research";
 
 const repo = "agent";
 const person = { login: "Reviewer", type: "User" };
@@ -178,9 +180,6 @@ it("distinguishes absent board fields, unset values and permission failures", as
   ).rejects.toThrow("접근");
 });
 
-import { discordLink } from "../src/protocol";
-import { research } from "../src/server/research";
-
 const catalog = [
   { name: repo, private: false, owner: { login: "DaleStudy" }, default_branch: "main" },
 ];
@@ -281,4 +280,12 @@ it("honors inactivity and assignee filters and excludes inaccessible projects", 
       project: 18,
     }),
   ).rejects.toThrow("접근");
+});
+it("routes a time-bounded activity request even when the planner chooses a recent repository snapshot", async () => {
+  const { ask, step } = chat(
+    "DaleStudy/agent의 지난 7일간 이슈와 PR, 댓글 활동을 원문과 함께 정리해 줘.",
+    [[{ repo, recent: true }], { name: "list_activity", arguments: { repo } }, "활동 확인 완료"],
+  );
+  await ask();
+  expect(step).toHaveBeenCalledWith("GitHub · list_activity");
 });

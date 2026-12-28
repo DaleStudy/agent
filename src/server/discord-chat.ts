@@ -194,7 +194,9 @@ export async function discordChat(
       const evidence: string[] = [];
       const scopes: string[] = [];
       const cite = (source: Source) => {
-        const index = sources.findIndex((s) => s.url === source.url);
+        const index = sources.findIndex(
+          (s) => s.url === source.url && !!s.simulated === !!source.simulated,
+        );
         return index === -1 ? sources.push(source) : index + 1;
       };
       const finish = (text: string, complete = false) => ({

@@ -446,7 +446,21 @@ export async function research(
       );
   const parsed =
     typeof plan === "string" ? JSON.parse(plan.replace(/^```(?:json)?\s*|\s*```$/g, "")) : plan;
-  if (parsed?.intent === "github") return runTools(true);
+  const activityRequest =
+    /(?:활동|댓글|이슈|PR|커밋)/i.test(question) &&
+    /(?:최근|지난|이번|오늘|어제|이번주|이달|일간|주간|개월|주일|기간|\d{4}-\d\d-\d\d)/.test(
+      question,
+    );
+  const reviewRequest =
+    /리뷰.{0,24}(?:배정|요청받|요청자|참여|제출|현황)|(?:누가|누구).{0,15}리뷰/.test(question);
+  if (
+    parsed?.intent === "github" ||
+    (Array.isArray(parsed) &&
+      (reviewRequest ||
+        /프로젝트\s*보드/.test(question) ||
+        (activityRequest && /활동|댓글|작성자|목록|올라온/.test(question))))
+  )
+    return runTools(true);
   if (parsed?.intent === "tools") return runTools();
   if (parsed?.intent === "clarify" && typeof parsed.question === "string" && parsed.question.trim())
     return {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Source } from "../protocol";
+import { assignment, comment, request, user } from "./github-activity-data";
 import { projectItems } from "./github-project";
 import type { Send } from "./github-user";
 import { koreaTime } from "./korea-time";
@@ -30,7 +31,6 @@ const activity = z.strictObject({
   kind: z.enum(["all", "issue", "pr", "comment"]).default("all"),
 });
 const review = z.strictObject({ repo, number });
-const user = z.object({ login: z.string(), type: z.string() });
 const item = z.object({
   number,
   title: z.string(),
@@ -38,23 +38,6 @@ const item = z.object({
   created_at: z.string(),
   updated_at: z.string(),
   pull_request: z.object({}).optional(),
-});
-const comment = z.object({
-  id: z.number().int().positive(),
-  user: user.nullable(),
-  created_at: z.string(),
-  body: z.string().nullish(),
-  issue_url: z.string().optional(),
-  pull_request_url: z.string().optional(),
-});
-const request = z.object({
-  event: z.string(),
-  requested_reviewer: user.nullish(),
-  requested_team: z.object({ slug: z.string() }).nullish(),
-});
-const assignment = z.object({
-  users: z.array(user),
-  teams: z.array(z.object({ slug: z.string() })),
 });
 const submitted = z.object({
   id: z.number().int().positive(),
