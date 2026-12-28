@@ -52,7 +52,13 @@ interface GitHubOptions {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 }
 
-export function githubClient(signal: AbortSignal, preview: boolean, stats = metrics()) {
+type Fallback = (path: string) => Promise<Response>;
+export function githubClient(
+  signal: AbortSignal,
+  preview: boolean,
+  stats = metrics(),
+  fallback?: Fallback,
+) {
   return async (path: string, { host = "api.github.com", method = "GET" }: GitHubOptions = {}) => {
     signal.throwIfAborted();
     if (method !== "GET") {
@@ -78,6 +84,18 @@ export function githubClient(signal: AbortSignal, preview: boolean, stats = metr
             ? "GitHub 공개 조회 한도 소진"
             : `GitHub 조회 실패 (HTTP ${response.status})`;
       await response?.body?.cancel();
+      if (
+        fallback &&
+        host === "api.github.com" &&
+        response?.headers.get("x-ratelimit-remaining") === "0"
+      ) {
+        stats.github++;
+        const retry = await fallback(path).catch(() => null);
+        signal.throwIfAborted();
+        if (retry?.ok || retry?.status === 404) return retry;
+        stats.githubErrors++;
+        break;
+      }
       if (response && response.status < 500) break;
       if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt));
     }
@@ -218,9 +236,9 @@ export async function research(
   code?: CodeContext,
   attachments?: { images: string[]; text: string },
   stats = metrics(),
-  catalog?: Repository[],
+  { catalog, fallback }: { catalog?: Repository[]; fallback?: Fallback } = {},
 ) {
-  const github = githubClient(signal, preview, stats);
+  const github = githubClient(signal, preview, stats, fallback);
   let neurons: number | null = 0;
   const question = messages.at(-1)?.text ?? "";
   const history = messages

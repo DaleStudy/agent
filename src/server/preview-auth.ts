@@ -1,4 +1,5 @@
 import { type AuthEnv, authenticate, authRoute } from "./auth";
+import { publicRead } from "./public-read";
 
 const callbackUrl = "https://dalestudy-agent-login.dalestudy.workers.dev/auth/callback";
 
@@ -30,6 +31,7 @@ export async function previewAuth(request: Request, env: AuthEnv) {
     origin,
   )?.[1];
   if (!pr) return new Response(null, { status: 403 });
+  if (pathname === "/public-read") return publicRead(request, env);
   if (pathname === "/identity") {
     const params = new URL(request.url).searchParams;
     const user = await authenticate(request, env, params.has("role"), params.has("catalog"));

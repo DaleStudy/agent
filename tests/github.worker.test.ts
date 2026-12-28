@@ -71,3 +71,21 @@ it("simulates GitHub writes only in previews and never sends them to GitHub", as
     expect.objectContaining({ method: "GET" }),
   );
 });
+
+it("recovers exhausted API reads only for the public GitHub host and counts both attempts", async () => {
+  const { metrics } = await import("../src/server/metrics");
+  const stats = metrics();
+  const fallback = vi.fn(async () => Response.json({ tree: [] }));
+  vi.stubGlobal(
+    "fetch",
+    async () => new Response(null, { status: 403, headers: { "x-ratelimit-remaining": "0" } }),
+  );
+  const read = githubClient(new AbortController().signal, true, stats, fallback);
+  const path = "repos/DaleStudy/coffee/git/trees/main?recursive=1";
+  expect(await (await read(path)).json()).toEqual({ tree: [] });
+  expect(stats).toMatchObject({ github: 2, githubErrors: 1 });
+  await expect(
+    read("DaleStudy/coffee/main/README.md", { host: "raw.githubusercontent.com" }),
+  ).rejects.toThrow("한도");
+  expect(fallback).toHaveBeenCalledExactlyOnceWith(path);
+});

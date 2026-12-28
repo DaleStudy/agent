@@ -1,20 +1,22 @@
 import { Agent, type FiberRecoveryContext } from "agents";
 import { MAX_NEURONS } from "../protocol";
-import type { PublicRepo } from "./auth";
+import type { AuthEnv, PublicRepo } from "./auth";
 import { fileKey, materials, type Upload } from "./files";
 import { classify, metrics, titleFor } from "./metrics";
+import { publicRead } from "./public-read";
 import { research } from "./research";
 import type { Sandbox } from "./sandbox";
 import { Store } from "./store";
 import { TaskError } from "./task-error";
 
-export class ResearchSession extends Agent<{
-  DB: D1Database;
-  AI: Ai;
-  SANDBOX: DurableObjectNamespace<Sandbox>;
-  PATCHES: R2Bucket;
-  PREVIEW?: "true";
-}> {
+export class ResearchSession extends Agent<
+  {
+    DB: D1Database;
+    AI: Ai;
+    SANDBOX: DurableObjectNamespace<Sandbox>;
+    PATCHES: R2Bucket;
+  } & ((AuthEnv & { PREVIEW?: undefined }) | { PREVIEW: "true"; LOGIN: Fetcher })
+> {
   private active?: AbortController;
   private get store() {
     return new Store(this.env.DB);
@@ -50,6 +52,7 @@ export class ResearchSession extends Agent<{
     uploads: Upload[] = [],
     retryOf?: string,
     catalog?: PublicRepo[],
+    login?: { origin: string; cookie: string },
   ) {
     const previous = retryOf ? (await this.store.messages(this.name)).at(-1) : undefined;
     const files =
@@ -129,7 +132,23 @@ export class ResearchSession extends Agent<{
             },
             attachments,
             stats,
-            catalog,
+            {
+              catalog,
+              fallback: login
+                ? (path: string) => {
+                    const url = new URL("/public-read", login.origin);
+                    url.searchParams.set("path", path);
+                    const request = new Request(url, {
+                      headers: { Cookie: login.cookie },
+                      signal: combined,
+                      redirect: "manual",
+                    });
+                    return this.env.PREVIEW === "true"
+                      ? this.env.LOGIN.fetch(request)
+                      : publicRead(request, this.env);
+                  }
+                : undefined,
+            },
           );
           combined.throwIfAborted();
           classify(stats, answer.issue);

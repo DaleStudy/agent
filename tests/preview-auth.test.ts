@@ -56,3 +56,72 @@ it("rejects non-preview origins, arbitrary redirects and public identity request
     expect(relay(new Request(`${callback}?state=${state}&code=test`)).status).toBe(400);
   expect(relay(new Request(new URL("/identity", callback))).status).toBe(404);
 });
+
+it("limits quota retries to GET requests for public DaleStudy repositories without forwarding credentials or redirects", async () => {
+  const start = await previewAuth(new Request(`${host}/auth/login`), env);
+  const state = new URL(start.headers.get("Location") ?? "").searchParams.get("state");
+  const paths: string[] = [];
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const r = new Request(input, init);
+    if (r.method === "POST") return Response.json({ access_token: "test-token" });
+    expect(r.headers.get("Authorization")).toBe("Bearer test-token");
+    expect(r.redirect).toBe("manual");
+    const url = new URL(r.url);
+    expect(url.origin).toBe("https://api.github.com");
+    if (url.pathname === "/user") return Response.json({ id: 3, login: "dale" });
+    if (url.pathname.includes("/memberships/")) return Response.json({ state: "active" });
+    if (url.pathname.endsWith("/repos"))
+      return Response.json(
+        ["coffee", "secret"].map((name) => ({
+          name,
+          owner: { login: "DaleStudy" },
+          private: name === "secret",
+          default_branch: "main",
+        })),
+      );
+    paths.push(url.pathname + decodeURIComponent(url.search));
+    return Response.json({ tree: [] }, { headers: { "Set-Cookie": "unsafe" } });
+  });
+  const login = await previewAuth(
+    new Request(`${host}/auth/callback?code=abc&state=${state}`, {
+      headers: { cookie: start.headers.get("set-cookie")?.split(";")[0] ?? "" },
+    }),
+    env,
+  );
+  const cookie =
+    login.headers
+      .getSetCookie()
+      .find((c) => c.startsWith("__Host-session="))
+      ?.split(";")[0] ?? "";
+  const read = (path: string, method = "GET") =>
+    previewAuth(
+      new Request(`${host}/public-read?${new URLSearchParams({ path })}`, {
+        headers: { cookie },
+        method,
+      }),
+      env,
+    );
+  const tree = "repos/DaleStudy/coffee/git/trees/main?recursive=1";
+  for (const path of [
+    "repos/DaleStudy/secret/issues/1",
+    "repos/DaleStudy/coffee/contents/a",
+    "repos/DaleStudy/coffee/git/trees/..",
+    "search/issues?q=org:DaleStudy+is:issue+in:title+is:private",
+    "https://other.example/",
+    "user",
+  ]) {
+    expect((await read(path)).status).toBe(403);
+  }
+  expect((await read(tree, "POST")).status).toBe(403);
+  expect(paths).toHaveLength(0);
+  const result = await read(tree);
+  expect(result.headers.has("Set-Cookie")).toBe(false);
+  expect(await result.json()).toEqual({ tree: [] });
+  expect(
+    (await read("search/issues?q=repo:DaleStudy/coffee+is:issue+in:title+sample")).status,
+  ).toBe(200);
+  expect(paths).toEqual([
+    `/${tree}`,
+    "/search/issues?q=repo:DaleStudy/coffee+is:issue+in:title+sample+is:public",
+  ]);
+});

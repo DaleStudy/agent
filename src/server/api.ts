@@ -239,7 +239,14 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
         : [];
     const retryOf =
       "retryOf" in body && typeof body.retryOf === "string" ? body.retryOf : undefined;
-    const result = await agent.ask(owner, body.id, body.text.trim(), files, retryOf, user.catalog);
+    const result = await agent.ask(owner, body.id, body.text.trim(), files, retryOf, user.catalog, {
+      origin,
+      cookie:
+        request.headers
+          .get("cookie")
+          ?.split(/;\s*/)
+          .find((value) => value.startsWith("__Host-session=")) ?? "",
+    });
     if (result === "limit")
       return error(429, "동시 실행 한도에 도달했거나 오늘 남은 사용량이 부족해요.");
     if (result === "busy") return error(409, "이 세션에서 이미 조사 중이에요.");
