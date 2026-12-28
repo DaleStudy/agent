@@ -1,0 +1,64 @@
+name: PR
+on: pull_request
+permissions:
+  contents: read
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run test
+  preview:
+    needs: check
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]' &&
+      vars.WORKERS_SUBDOMAIN != ''
+    runs-on: ubuntu-latest
+    environment:
+      name: preview
+      url: https://dalestudy-agent-pr-${{ github.event.pull_request.number }}.${{ vars.WORKERS_SUBDOMAIN }}.workers.dev
+    env:
+      NAME: dalestudy-agent-pr-${{ github.event.pull_request.number }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Prepare preview database
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if ! bunx wrangler d1 info "$NAME" --json >/dev/null; then
+            bunx wrangler d1 create "$NAME" --update-config=false
+          fi
+          id=$(bunx wrangler d1 info "$NAME" --json | jq -er '.uuid')
+          jq --arg name "$NAME" --arg id "$id" '
+            .name=$name | .workers_dev=true | .vars={PREVIEW:"true"} |
+            .d1_databases=[{binding:"DB", database_id:$id, database_name:$name, migrations_dir:"drizzle"}]
+          ' wrangler.jsonc > preview.json
+          mv preview.json wrangler.jsonc
+          bunx wrangler d1 migrations apply DB --remote
+      - run: bun run build
+      - name: Deploy isolated Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLIENT_ID: ${{ vars.PREVIEW_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.PREVIEW_CLIENT_SECRET }}
+          SESSION_SECRET: ${{ secrets.PREVIEW_SESSION_SECRET }}
+        run: |
+          : "${CLIENT_ID:?}" "${CLIENT_SECRET:?}" "${SESSION_SECRET:?}"
+          jq -n '{GITHUB_CLIENT_ID:env.CLIENT_ID,GITHUB_CLIENT_SECRET:env.CLIENT_SECRET,SESSION_SECRET:env.SESSION_SECRET}' |
+            node_modules/.bin/wrangler deploy --secrets-file /dev/stdin
