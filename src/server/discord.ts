@@ -70,7 +70,7 @@ class Discord {
         "User-Agent": "DiscordBot (https://github.com/DaleStudy/agent, 1.0)",
       },
       body: body ? JSON.stringify(body) : undefined,
-      redirect: "error",
+      redirect: "manual",
       cache: "no-store",
       signal: AbortSignal.any([this.signal, AbortSignal.timeout(10000)]),
     });
