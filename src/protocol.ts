@@ -51,7 +51,11 @@ export type IssueState =
   | "board"
   | "published";
 export const discordGuild = "775115965964222492";
+type DiscordOriginal = { id: string; content: string; edited?: string | null };
 export type DiscordTarget = {
+  action?:
+    | { kind: "reaction"; original: DiscordOriginal; emoji: string }
+    | { kind: "thread"; type: number; title: string; original?: DiscordOriginal };
   archived?: boolean;
   channel: string;
   name: string;

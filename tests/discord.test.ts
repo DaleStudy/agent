@@ -14,8 +14,13 @@ it("offers scoped MCP discovery, thread reads and drafts without exposing a live
     expect(tools.names).toEqual([
       "list_channels",
       "list_threads",
+      "list_posts",
+      "list_roles",
+      "list_members",
       "read_messages",
       "draft_message",
+      "draft_thread",
+      "draft_reaction",
     ]);
     const channels = await tools.call("list_channels", {});
     expect(channels).not.toContain(other);
@@ -567,4 +572,72 @@ it("recalls the last comparison after reopening a session and can switch targets
   );
   expect(unrelated.sources).toEqual([]);
   expect(unrelated.issue).toBeUndefined();
+});
+
+const forum = "1513687699729416232";
+it("uses role membership alongside forum activity without publishing or inventing source links", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const { ask, run } = planner(
+    { name: "list_members", arguments: { role: "코치" } },
+    { name: "list_posts", arguments: { channel: forum } },
+    "민지의 글 [1]에는 댓글이 두 개 있어요.",
+  );
+  const result = await ask("Discord 블로그 스터디에서 코치 역할 멤버가 올린 글과 반응을 알려 줘");
+  expect(result.sources).toEqual([
+    expect.objectContaining({
+      url: `https://discord.com/channels/${discordGuild}/100000000000000012/100000000000000012`,
+      simulated: true,
+    }),
+  ]);
+  expect(result.text).toContain("댓글");
+  expect(JSON.stringify(run.mock.calls.at(-1))).toContain("100000000000000902");
+  expect(result.issue).toBeUndefined();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it("offers only a preview of the requested thread or reaction, bound to the message link", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const link = `https://discord.com/channels/${discordGuild}/${channel}/100000000000000101`;
+  const input = { channel, message: "100000000000000101", emoji: "👍" };
+  const reaction = { name: "draft_reaction", arguments: input };
+  const approve = await planner(reaction).ask(`${link} 이 메시지에 👍 반응 달아 줘`);
+  expect(approve.issue).toMatchObject({
+    state: "ready",
+    discord: {
+      action: { kind: "reaction", original: { content: expect.stringContaining("키보드") } },
+    },
+  });
+  const forged = await planner({
+    ...reaction,
+    arguments: { ...input, message: "100000000000000102" },
+  }).ask(`${link} 여기에 👍 반응 추가해 줘`);
+  expect(forged.issue).toBeUndefined();
+  const read = await planner(reaction).ask(`${link} 이 메시지에 어떤 반응이 달렸어?`);
+  expect(read.issue).toBeUndefined();
+  const thread = await planner({
+    name: "draft_thread",
+    arguments: { channel: forum, title: "다음 모임", body: "안건" },
+  }).ask("Discord 블로그 스터디에 다음 모임 스레드를 열어 줘. 본문은 안건");
+  expect(thread.issue).toMatchObject({
+    state: "ready",
+    body: "안건",
+    discord: { action: { kind: "thread", title: "다음 모임" } },
+  });
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it("keeps the filtered count and its meaning when summarizing a repeated forum read", async () => {
+  const tool = {
+    name: "list_posts",
+    arguments: { channel: forum, from: "2020-01-01", until: "2099-01-01" },
+  };
+  const { ask, run } = planner(tool, tool, "게시글 [1]");
+  const result = await ask("Discord 포럼 글의 반응과 댓글을 알려 줘");
+  expect(result.text).toContain("2020-01-01 ~ 2099-01-01");
+  expect(JSON.stringify(run.mock.calls.at(-1))).toContain("오늘(한국)");
+  expect(result.sources[0].title).toContain("작성자·봇 제외 댓글 2개");
+  expect(JSON.stringify(run.mock.calls.at(-1))).toContain("작성자·봇 제외 댓글 2개");
+  expect(JSON.stringify(run.mock.calls.at(-1))).toContain("첫 글을 공유합니다");
 });

@@ -1,7 +1,7 @@
 import { applyD1Migrations } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, expect, it, vi } from "vitest";
-import type { Detail, Session } from "../src/protocol";
+import type { Detail, DiscordTarget, Session } from "../src/protocol";
 import { api, type Bindings } from "../src/server/api";
 import { authenticate } from "../src/server/auth";
 import { research } from "../src/server/research";
@@ -394,71 +394,86 @@ it("does not expose a proxy for scheduled bot jobs", async () => {
   expect((await api(request, bindings)).status).toBe(404);
 });
 
-it("enforces a single owner-bound approval for the reviewed Discord draft in a Worker", async () => {
-  const { withDiscord } = await import("../src/server/discord");
-  await withDiscord({ preview: true }, new AbortController().signal, async (tools) => {
-    expect(await tools.call("list_channels", {})).toContain("디자인시스템");
-  });
-  const origin = "https://dalestudy-agent-pr-48.dalestudy.workers.dev";
-  let actor = "42";
-  const preview = {
-    ...bindings,
-    PREVIEW: "true",
-    LOGIN: { fetch: async () => Response.json({ id: actor, login: "tester" }) },
-  } as unknown as Bindings;
-  const send = (path: string, data?: unknown) =>
-    api(
-      new Request(`${origin}/api/sessions${path}`, {
-        method: data ? "POST" : "GET",
-        headers: { origin },
-        body: JSON.stringify(data),
-      }),
-      preview,
-    );
-  const { id } = await (await send("", {})).json<Session>();
-  const revision = crypto.randomUUID();
-  const submit = async () => {
-    const job = crypto.randomUUID();
-    vi.mocked(research).mockResolvedValueOnce({
-      text: "검토",
-      neurons: 5,
-      sources: [],
-      issue: {
-        state: "ready",
-        discord: { channel: "1280152682044063837", name: "design" },
-        revision,
-        repo: "",
-        body: "최종 문안",
-        board: false,
-        draftOnly: false,
-        request: "공지",
-      },
+it.each([
+  undefined,
+  { kind: "reaction", emoji: "👍", original: { id: "100000000000000101", content: "메시지" } },
+  { kind: "thread", title: "주제", type: 0 },
+] satisfies DiscordTarget["action"][])(
+  "enforces a single owner-bound approval for Discord %o",
+  async (action) => {
+    const { withDiscord } = await import("../src/server/discord");
+    await withDiscord({ preview: true }, new AbortController().signal, async (tools) => {
+      expect(await tools.call("list_channels", {})).toContain("디자인시스템");
     });
-    expect((await send(`/${id}/ask`, { id: job, text: "Discord 공지 작성" })).status).toBe(202);
-    await vi.waitFor(async () =>
-      expect((await (await send(`/${id}`)).json<Detail>()).session.status).toBe("waiting"),
-    );
-    return { action: "approve", revision, message: `${job}-reply` };
-  };
-  const decide = (data: unknown) => send(`/${id}/issue`, data);
-  const obsolete = await submit();
-  const current = await submit();
-  expect((await decide(obsolete)).status).toBe(409);
-  expect((await decide({ ...current, body: "변조" })).status).toBe(409);
-  expect((await decide({ ...current, revision: crypto.randomUUID() })).status).toBe(409);
-  actor = "99";
-  expect((await decide(current)).status).toBe(404);
-  actor = "42";
-  expect(
-    (await Promise.all([decide(current), decide(current)])).map((r) => r.status).sort(),
-  ).toEqual([202, 409]);
-  const saved = await (await send(`/${id}`)).json<Detail>();
-  expect(saved.messages.at(-1)?.issue).toMatchObject({
-    simulated: true,
-    state: "published",
-    body: "최종 문안",
-  });
-  const cancelled = await submit();
-  expect((await decide({ ...cancelled, action: "cancel" })).status).toBe(202);
-  expect((await decide(cancelled)).status).toBe(409);
-});
+    const origin = "https://dalestudy-agent-pr-48.dalestudy.workers.dev";
+    let actor = "42";
+    const preview = {
+      ...bindings,
+      PREVIEW: "true",
+      LOGIN: { fetch: async () => Response.json({ id: actor, login: "tester" }) },
+    } as unknown as Bindings;
+    const send = (path: string, data?: unknown) =>
+      api(
+        new Request(`${origin}/api/sessions${path}`, {
+          method: data ? "POST" : "GET",
+          headers: { origin },
+          body: JSON.stringify(data),
+        }),
+        preview,
+      );
+    const { id } = await (await send("", {})).json<Session>();
+    const revision = crypto.randomUUID();
+    const submit = async () => {
+      const job = crypto.randomUUID();
+      vi.mocked(research).mockResolvedValueOnce({
+        text: "검토",
+        neurons: 5,
+        sources: [],
+        issue: {
+          state: "ready",
+          discord: { channel: "1280152682044063837", name: "design", action },
+          revision,
+          repo: "",
+          body: "최종 문안",
+          board: false,
+          draftOnly: false,
+          request: "공지",
+        },
+      });
+      expect((await send(`/${id}/ask`, { id: job, text: "Discord 공지 작성" })).status).toBe(202);
+      await vi.waitFor(async () =>
+        expect((await (await send(`/${id}`)).json<Detail>()).session.status).toBe("waiting"),
+      );
+      return { action: "approve", revision, message: `${job}-reply` };
+    };
+    const decide = (data: unknown) => send(`/${id}/issue`, data);
+    const obsolete = await submit();
+    const current = await submit();
+    expect((await decide(obsolete)).status).toBe(409);
+    expect((await decide({ ...current, body: "변조" })).status).toBe(409);
+    expect((await decide({ ...current, revision: crypto.randomUUID() })).status).toBe(409);
+    actor = "99";
+    expect((await decide(current)).status).toBe(404);
+    actor = "42";
+    expect(
+      (await Promise.all([decide(current), decide(current)])).map((r) => r.status).sort(),
+    ).toEqual([202, 409]);
+    const saved = await (await send(`/${id}`)).json<Detail>();
+    expect(saved.messages.at(-1)?.issue).toMatchObject({
+      simulated: true,
+      state: "published",
+      body: "최종 문안",
+    });
+    const cancelled = await submit();
+    expect((await decide({ ...cancelled, action: "cancel" })).status).toBe(202);
+    expect((await decide(cancelled)).status).toBe(409);
+    const expired = await submit();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + 901000);
+    try {
+      expect((await decide(expired)).status).toBe(409);
+    } finally {
+      clock.mockRestore();
+    }
+  },
+);

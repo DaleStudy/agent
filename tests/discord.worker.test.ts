@@ -39,3 +39,14 @@ it("builds native Worker requests and rejects redirects without forwarding the b
     mock.mockRestore();
   }
 });
+
+it("validates emoji and prepares a simulated reaction in the Worker runtime", async () => {
+  await withDiscord({ preview: true }, new AbortController().signal, async (tools) => {
+    const draft = await tools.call("draft_reaction", {
+      channel: "1280152682044063837",
+      message: "100000000000000101",
+      emoji: "👍🏽",
+    });
+    expect(JSON.parse(draft).destination.action.emoji).toBe("👍🏽");
+  });
+});
