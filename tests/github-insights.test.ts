@@ -289,3 +289,17 @@ it("routes a time-bounded activity request even when the planner chooses a recen
   await ask();
   expect(step).toHaveBeenCalledWith("GitHub · list_activity");
 });
+it("runs the trailing read-only tool after a model preamble instead of displaying JSON", async () => {
+  const { ask, step } = chat(
+    "DaleStudy/agent PR #62에서 리뷰를 요청받은 사람과 실제 리뷰를 제출한 사람을 비교해 줘.",
+    [
+      [{ repo, issues: [62] }],
+      '먼저 조회하겠습니다.\n\n{"name":"review_status","arguments":{"repo":"agent","number":62}}',
+      "배정 확인 [1]",
+    ],
+  );
+  const result = await ask();
+  expect(step).toHaveBeenCalledWith("GitHub · review_status");
+  expect(result.text).not.toContain("arguments");
+  expect(result.text).toContain("Reviewer");
+});
