@@ -10,6 +10,7 @@ const channel = z.object({
   type: z.number(),
   parent_id: id.nullish(),
   guild_id: id.optional(),
+  thread_metadata: z.object({ archived: z.boolean(), locked: z.boolean().optional() }).optional(),
   permission_overwrites: z.array(z.object({ id, deny: z.string(), allow: z.string() })).optional(),
 });
 type Channel = z.infer<typeof channel>;
@@ -20,19 +21,25 @@ export const message = z.object({
   content: z.string(),
   timestamp: z.string().optional(),
 });
-export const target = z.object({ channel: id, name: z.string(), reply: id.optional() });
-const allowed = new Set([
-  "1513687699729416232",
-  "1513688270087786656",
-  "1280152682044063837",
-  "1229860988170403901",
-  "1573510581447692441",
-]);
+export const target = z.object({
+  channel: id,
+  name: z.string(),
+  reply: id.optional(),
+  archived: z.boolean().optional(),
+});
+function publicThread(thread: Channel, parents: Channel[]) {
+  return (
+    [10, 11].includes(thread.type) &&
+    thread.guild_id === discordGuild &&
+    parents.some((p) => p.id === thread.parent_id)
+  );
+}
 function publiclyReadable(room: Channel, base: bigint) {
   if (!room.permission_overwrites) return false;
   const everyone = room.permission_overwrites.find((o) => o.id === discordGuild);
   const permissions = everyone ? (base & ~BigInt(everyone.deny)) | BigInt(everyone.allow) : base;
-  const viewAndReadHistory = (1n << 10n) | (1n << 16n);
+  const connect = [2, 13].includes(room.type) ? 1n << 20n : 0n;
+  const viewAndReadHistory = (1n << 10n) | (1n << 16n) | connect;
   return (permissions & viewAndReadHistory) === viewAndReadHistory;
 }
 const sample = "1280152682044063837";
@@ -46,7 +53,6 @@ export type Access = { preview: boolean; token?: string };
 export class DiscordDenied extends Error {}
 class Discord {
   private channels?: Channel[];
-  private threads?: Channel[];
   constructor(
     private access: Access,
     private signal: AbortSignal,
@@ -84,40 +90,43 @@ class Discord {
       .parse(data)
       .filter(
         (c) =>
-          allowed.has(c.id) &&
           publiclyReadable(c, BigInt(everyone.permissions)) &&
-          [0, 5, 15].includes(c.type) &&
+          [0, 2, 5, 13, 15, 16].includes(c.type) &&
           (!c.guild_id || c.guild_id === discordGuild),
       );
     return this.channels;
   }
-  async active() {
-    if (this.threads) return this.threads;
+  async threads(parent?: string, archived = false) {
+    const parents = (await this.list()).filter((p) => !parent || p.id === parent);
+    if (parent && !parents.length) throw new DiscordDenied();
+    if (archived && !parent) throw new DiscordDenied();
     if (this.access.preview)
-      return [{ id: thread, type: 11, name: "버튼 접근성", parent_id: sample }];
-    const parents = await this.list();
+      return !archived && (!parent || parent === sample)
+        ? [{ id: thread, type: 11, name: "버튼 접근성", parent_id: sample }]
+        : [];
     const { threads } = z
       .object({ threads: channel.array() })
-      .parse(await this.request(`/guilds/${discordGuild}/threads/active`));
-    this.threads = threads.filter(
-      (t) =>
-        [10, 11].includes(t.type) &&
-        t.guild_id === discordGuild &&
-        parents.some((p) => t.parent_id === p.id),
-    );
-    return this.threads;
+      .parse(
+        await this.request(
+          archived
+            ? `/channels/${parent}/threads/archived/public?limit=100`
+            : `/guilds/${discordGuild}/threads/active`,
+        ),
+      );
+    return threads.filter((t) => publicThread(t, parents));
   }
-  async resolve(value: string) {
+  async resolve(value: string): Promise<Channel> {
     const rooms = await this.list();
     const root = rooms.find((c) => c.id === value);
     if (root) return root;
-    const found = (await this.active()).find((c) => c.id === value);
-    if (!found) throw new DiscordDenied();
+    if (this.access.preview && value === thread) return (await this.threads())[0];
+    const found = channel.safeParse(await this.request(`/channels/${value}`)).data;
+    if (!found || found.id !== value || !publicThread(found, rooms)) throw new DiscordDenied();
     return found;
   }
   async messages(value: string, limit: number, anchor?: string, query?: string) {
     const room = await this.resolve(value);
-    if (room.type === 15) throw new DiscordDenied();
+    if ([15, 16].includes(room.type)) throw new DiscordDenied();
     const params = new URLSearchParams({ limit: String(query ? 100 : limit) });
     if (anchor) params.set("around", anchor);
     const rows = this.access.preview
@@ -148,7 +157,7 @@ class Discord {
   }
   async destination(value: string, reply?: string) {
     const room = await this.resolve(value);
-    if (room.type === 15) throw new DiscordDenied();
+    if ([15, 16].includes(room.type) || room.thread_metadata?.locked) throw new DiscordDenied();
     if (reply) {
       const exists = this.access.preview
         ? (await this.messages(value, 5)).some((m) => m.id === reply)
@@ -161,7 +170,12 @@ class Discord {
       )
         throw new DiscordDenied();
     }
-    return { channel: value, name: room.name, reply };
+    return {
+      channel: value,
+      name: room.name,
+      reply,
+      archived: room.thread_metadata?.archived || undefined,
+    };
   }
 }
 export interface DiscordTools {
@@ -189,16 +203,10 @@ export async function withDiscord<T>(
   server.registerTool(
     "list_threads",
     {
-      description: "공개 활성 스레드와 포럼 글",
-      inputSchema: z.strictObject({ channel: id.optional() }),
+      description: "공개 스레드와 포럼 글. 보관된 글은 channel과 archived=true로 조회",
+      inputSchema: z.strictObject({ channel: id.optional(), archived: z.boolean().optional() }),
     },
-    async ({ channel }) =>
-      result(
-        (await discord.active())
-          .filter((t) => !channel || t.parent_id === channel)
-          .slice(0, 50)
-          .map(brief),
-      ),
+    async ({ channel, archived }) => result((await discord.threads(channel, archived)).map(brief)),
   );
   server.registerTool(
     "read_messages",
@@ -257,7 +265,8 @@ export async function postDiscord(issue: IssueProposal, token: string) {
   if (!issue.body || issue.body.length > 2000 || !issue.revision) throw new DiscordDenied();
   const discord = new Discord({ token, preview: false }, AbortSignal.timeout(30000));
   const room = await discord.destination(destination.channel, destination.reply);
-  if (room.name !== destination.name) throw new DiscordDenied();
+  if (room.name !== destination.name || room.archived !== destination.archived)
+    throw new DiscordDenied();
   const response = await discord.request(`/channels/${room.channel}/messages`, {
     content: issue.body,
     nonce: issue.revision.replaceAll("-", "").slice(0, 25),

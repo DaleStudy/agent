@@ -62,3 +62,17 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: bash scripts/production.sh
+      - name: Connect the Discord bot to production
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "94480614a6df7731f1e4491bdac5c440"
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$DISCORD_TOKEN"
+          config=dist/server/wrangler.json
+          jq -e '.name=="dalestudy-agent" and .vars.PREVIEW==null' "$config" >/dev/null
+          existing=$(env -u DISCORD_TOKEN bunx wrangler secret list --config "$config" --format json)
+          if ! jq -e 'any(.[]; .name=="DISCORD_TOKEN")' <<< "$existing" >/dev/null; then
+            printf '%s' "$DISCORD_TOKEN" | env -u DISCORD_TOKEN bunx wrangler secret put DISCORD_TOKEN --config "$config"
+          fi
