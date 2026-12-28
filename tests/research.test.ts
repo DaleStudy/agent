@@ -68,7 +68,7 @@ it("grounds the answer in anonymous reads across repositories and retains only o
   for (const [url, init] of read.mock.calls) {
     expect(new URL(url).hostname).toMatch(/^(api\.github\.com|raw\.githubusercontent\.com)$/);
     expect(url).not.toContain("outside");
-    expect(init.redirect).toBe("error");
+    expect(init.redirect).toBe("manual");
     expect(init.method ?? "GET").toBe("GET");
     expect(new Headers(init.headers).has("Authorization")).toBe(false);
     expect(init.signal).toBe(signal);
