@@ -81,6 +81,7 @@ it("deduplicates public active and archived posts, filters by KST day and author
   expect(result.partial).toBe(false);
   expect(result.posts.map((p: { id: string }) => p.id).sort()).toEqual(topics.slice(0, 2));
   expect(result.posts[0]).toMatchObject({
+    created: "2026-12-01T09:00:00.000+09:00",
     replies: 97,
     reactions: [{ emoji: "👍", count: 3 }],
     author: { id: author, name: "민지" },

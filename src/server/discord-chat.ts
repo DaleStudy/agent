@@ -7,6 +7,7 @@ import {
   type Source,
 } from "../protocol";
 import { type Access, DiscordDenied, message, target, withDiscord } from "./discord";
+import { koreaTime } from "./discord-activity";
 import type { SearchIssues } from "./issue-search";
 import { TaskError } from "./task-error";
 
@@ -145,7 +146,7 @@ export async function discordChat(
         recall &&
           !resume &&
           '직전 조사 결과를 이어서 정리하거나 범위를 좁히려면 첫 호출로 {"name":"recall_sources","arguments":{}}를 사용하세요. 다른 대상을 새로 조회할 때는 사용하지 마세요.',
-        `오늘(한국): ${new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)}`,
+        `오늘(한국): ${koreaTime(Date.now()).slice(0, 10)}`,
         link && `사용자가 고정한 대상 channel=${link[2]} message=${link[3] ?? "없음"}`,
         `도구: ${tools.catalog}`,
         searchIssues &&
@@ -295,6 +296,7 @@ export async function discordChat(
                   room: z.string(),
                   message: z.string(),
                   title: z.string(),
+                  created: z.string(),
                   replies: z.number(),
                   partial: z.boolean(),
                 }),
@@ -303,7 +305,7 @@ export async function discordChat(
             .parse(JSON.parse(await call(next.name, args)));
           const rows = data.posts.map((post) => {
             const n = cite({
-              title: `${marker}Discord · ${post.title} · 작성자·봇 제외 댓글 ${post.replies}개${post.partial ? " (일부)" : ""}`,
+              title: `${marker}Discord · ${post.title} · ${post.created.slice(0, 10)} · 작성자·봇 제외 댓글 ${post.replies}개${post.partial ? " (일부)" : ""}`,
               url: discordLink(post.room, post.message),
               simulated: access.preview,
             });

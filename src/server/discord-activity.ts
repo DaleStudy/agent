@@ -3,6 +3,10 @@ import { discordGuild } from "../protocol";
 import type { Discord } from "./discord";
 import { type Channel, DiscordDenied, DiscordMissing, examplePost, id } from "./discord-data";
 
+export function koreaTime(time: number) {
+  return new Date(time + 9 * 3600000).toISOString().replace("Z", "+09:00");
+}
+
 export const postQuery = z.strictObject({
   channel: id,
   from: z.iso.date().optional(),
@@ -128,7 +132,7 @@ export async function listPosts(discord: Discord, q: z.infer<typeof postQuery>) 
         excerpt: root.content?.slice(0, 240),
         title: t.name,
         author,
-        created: new Date(time).toISOString(),
+        created: koreaTime(time),
         archived: !!t.thread_metadata?.archived,
         reactions: root.reactions.map(({ emoji, count }) => ({
           emoji: emoji.id ? `${emoji.name}:${emoji.id}` : emoji.name,
