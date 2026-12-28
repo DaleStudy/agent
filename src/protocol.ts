@@ -44,6 +44,7 @@ export type IssueState =
   | "board"
   | "published";
 export interface IssueProposal {
+  pull?: Pull;
   changes?: Change[];
   revision?: string;
   state: IssueState;
@@ -108,4 +109,18 @@ export function defaultComment(reason: CloseReason, duplicate?: number) {
       ? `#${duplicate} 이슈와 중복되어 닫습니다. 해당 이슈에서 논의를 이어가 주세요.`
       : "원본 이슈에서 논의를 이어가기 위해 닫습니다.";
   return "현재 진행 계획이 없어 이슈를 닫습니다. 다시 진행할 계획이 생기면 알려 주세요.";
+}
+
+export interface Pull {
+  base: string;
+  branch: string;
+  sha: string;
+  patch: string;
+  diff: string;
+  files: number;
+  lines: number;
+  test: { passed: boolean; output: string };
+  number?: number;
+  head?: string;
+  followup: boolean;
 }

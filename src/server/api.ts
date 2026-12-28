@@ -3,12 +3,14 @@ import type { IssueProposal } from "../protocol";
 import { type AuthEnv, authenticate, authRoute, issueToken } from "./auth";
 import { publish } from "./issue-publish";
 import { decideChanges } from "./manage-review";
+import { decidePull } from "./pull-publish";
 import type { ResearchSession } from "./session";
 import { Store } from "./store";
 
 type Resources = {
   DB: D1Database;
   AI: Ai;
+  PATCHES: R2Bucket;
   SESSIONS: DurableObjectNamespace<ResearchSession>;
 };
 export type Bindings = Resources &
@@ -75,16 +77,22 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
     const issue = current?.issue;
     const conflict = () => error(409, "최신 작업 상태를 확인한 뒤 다시 시도해 주세요.");
     if (!current || !issue || decision?.message !== `${current.id}-reply`) return conflict();
-    if (issue.changes) {
+    if (issue.changes || issue.pull) {
       const token = env.PREVIEW === "true" ? null : await issueToken(request, env);
       if (!token && env.PREVIEW !== "true") return error(401, "로그인이 필요합니다.");
-      const label = await decideChanges(
-        issue,
-        current.updated,
-        decision,
-        token ? { ...user, token } : null,
-        (from, to) => store.transition(id, current.id, from, to),
-      );
+      const account = token ? { ...user, token } : null;
+      const transition = (from: IssueProposal, to: IssueProposal) =>
+        store.transition(id, current.id, from, to);
+      const label = issue.pull
+        ? await decidePull(
+            issue,
+            current.updated,
+            decision,
+            account,
+            { bucket: env.PATCHES, session: id },
+            transition,
+          )
+        : await decideChanges(issue, current.updated, decision, account, transition);
       if (!label) return conflict();
       await agent.issueChanged(current.id, label);
       return new Response(null, { status: 202 });

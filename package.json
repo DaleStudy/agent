@@ -13,6 +13,7 @@
     "db:local": "wrangler d1 migrations apply DB --local"
   },
   "dependencies": {
+    "@cloudflare/sandbox": "1.0.3",
     "@tanstack/react-router": "^1.172.1",
     "@tanstack/react-start": "^1.170.3",
     "agents": "^0.38.1",

@@ -152,3 +152,54 @@ it("shows a read-only final review with the original duplicate link, omitted com
   expect(html).not.toContain("<textarea");
   expect(html).toContain("2건 승인");
 });
+
+it("distinguishes scope confirmation from approving a push and keeps failed checks visible", () => {
+  const issue = {
+    state: "draft" as const,
+    request: "",
+    board: false,
+    draftOnly: false,
+    repo: "skills",
+    title: "docs: fix",
+    body: "본문",
+    pull: {
+      base: "main",
+      branch: "agent/example",
+      sha: "a".repeat(40),
+      patch: "patch",
+      files: 11,
+      lines: 12,
+      diff: "-old\n+new",
+      test: { passed: false, output: "assertion failed" },
+      followup: false,
+    },
+  };
+  const render = (state: "draft" | "ready") =>
+    renderToStaticMarkup(
+      createElement(Conversation, {
+        preview: true,
+        detail: {
+          session: { id: "s", title: "PR", status: "completed", updatedAt: 0 },
+          messages: [
+            { id: "r", text: "", role: "assistant", sources: [], issue: { ...issue, state } },
+          ],
+          error: null,
+          steps: [],
+        },
+      }),
+    );
+  expect(render("draft")).toContain("계속 검토");
+  expect(render("draft")).not.toContain("승인 · 모의 실행");
+  const ready = render("ready");
+  for (const text of [
+    "승인 · 모의 실행",
+    "assertion failed",
+    "agent/example",
+    "main",
+    "-old",
+    "+new",
+    "수정 요청",
+    "취소",
+  ])
+    expect(ready).toContain(text);
+});

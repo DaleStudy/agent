@@ -393,3 +393,15 @@ textarea {
   background: var(--panel);
   margin-block: var(--spacing-4) var(--spacing-12);
 }
+.issueCard .patch {
+  max-height: 24rem;
+  overflow: auto;
+  white-space: pre;
+  background: var(--panel);
+  border-radius: var(--radii-md);
+  padding: var(--spacing-12);
+  font:
+    0.8125rem / 1.6 ui-monospace,
+    monospace;
+  tab-size: 2;
+}
