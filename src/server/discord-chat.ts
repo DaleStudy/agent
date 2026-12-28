@@ -160,7 +160,7 @@ export async function discordChat(
         sources,
         complete,
       });
-      const summarize = async (reason: string) => {
+      const summarize = async (reason = "") => {
         if (!sources.length) return finish(reason);
         step("확인한 자료로 답변 정리");
         const text = await ask(
@@ -171,7 +171,9 @@ export async function discordChat(
           900,
         );
         return finish(
-          text.startsWith("{") || text.startsWith("```json") ? reason : `${text}\n\n${reason}`,
+          text.startsWith("{") || text.startsWith("```json")
+            ? reason || "어떤 자료를 정리할까요?"
+            : [text, reason].filter(Boolean).join("\n\n"),
         );
       };
       const maxCalls = 5;
@@ -219,6 +221,15 @@ export async function discordChat(
               ...sources.map((source, i) => `[${i + 1}] ${JSON.stringify(source)}`),
             ].join("\n"),
           );
+          if (
+            !requestedDraft &&
+            !summarizeForIssue &&
+            /(?:그\s*중|그\s*가운데|위의|이전 결과).*(?:만|골라|추려).*(?:정리|요약|보여|알려)/.test(
+              question,
+            ) &&
+            !/다시|새로|추가|검색|조회|비교|대조/.test(question)
+          )
+            return summarize();
           continue;
         }
         if (next.name === "list_channels")

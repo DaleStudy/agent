@@ -547,12 +547,13 @@ it("recalls the last comparison after reopening a session and can switch targets
   expect(resumed.sources).toEqual(sources);
   expect(resumed.text).toContain("버튼");
   expect(resumed.issue).toBeUndefined();
+  expect(JSON.stringify(follow.run.mock.calls.at(-1))).not.toContain("search_issues");
   for (const s of sources) expect(JSON.stringify(follow.run.mock.calls.at(-1))).toContain(s.url);
   const recovered = await planner(
     messagesTool,
     messagesTool,
     "버튼 [1]은 이 검색에서 확인되지 않아요.",
-  ).ask("그중 이슈가 없는 것만 원문과 함께 정리해 줘", history);
+  ).ask("그중 이슈가 없는 건 원문을 다시 조회해 줘", history);
   expect(recovered.text).toContain("버튼");
   expect(recovered.sources).toEqual(sources);
   expect(recovered.issue).toBeUndefined();
