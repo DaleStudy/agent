@@ -1,9 +1,11 @@
+import type { BatchChoice } from "../protocol";
 import "./operations.css";
 import { Button, Card, HStack, Icon, Spinner, Tag, VStack } from "daleui";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { Choice, Detail, IssueAction, Session, SessionAction } from "../protocol";
 import { Admin } from "./Admin";
 import { Answer, Sources, Steps } from "./Answer";
+import { BatchCard } from "./BatchCard";
 import { ChangeReview } from "./ChangeReview";
 import { DiscordCard } from "./DiscordCard";
 import { IssueCard, type ReviewActions } from "./IssueCard";
@@ -104,7 +106,14 @@ export function Conversation({
                 message.issue.state,
               )) && <Answer text={message.text} sources={message.sources} />}
             <Sources sources={message.sources} />
-            {message.issue?.discord ? (
+            {message.issue?.batch ? (
+              <BatchCard
+                key={message.issue.revision}
+                issue={message.issue}
+                current={message === latest}
+                {...review}
+              />
+            ) : message.issue?.discord ? (
               <DiscordCard issue={message.issue} current={message === latest} {...review} />
             ) : message.issue?.pull ? (
               <PullCard
@@ -289,7 +298,7 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
     }
   }
 
-  async function decide(action: IssueAction, choices?: Choice[]) {
+  async function decide(action: IssueAction, choices?: Choice[] | BatchChoice[]) {
     if (!latest?.issue || busy) return;
     setBusy(true);
     setActionError("");

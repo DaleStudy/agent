@@ -1,10 +1,13 @@
 import { getAgentByName } from "agents";
 import { z } from "zod";
 import type { IssueProposal } from "../protocol";
+import { accessRemote } from "./access-remote";
+import { decideBatch } from "./access-review";
 import { type AuthEnv, authenticate, authRoute, type Identity, issueToken } from "./auth";
-import { DiscordDenied, postDiscord } from "./discord";
+import { Discord, DiscordDenied, postDiscord } from "./discord";
 import { ThreadCreated } from "./discord-actions";
 import { fileKey, type Upload, uploads } from "./files";
+import { githubAs } from "./github-user";
 import { publish } from "./issue-publish";
 import { decideChanges } from "./manage-review";
 import { decidePull } from "./pull-publish";
@@ -166,6 +169,35 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
     const issue = current?.issue;
     const conflict = () => error(409, "최신 작업 상태를 확인한 뒤 다시 시도해 주세요.");
     if (!current || !issue || decision?.message !== `${current.id}-reply`) return conflict();
+    if (issue.batch) {
+      const preview = env.PREVIEW === "true";
+      if (issue.simulated !== preview) return conflict();
+      const signal = AbortSignal.timeout(90000);
+      const token = env.PREVIEW === "true" ? null : await issueToken(request, env);
+      const remote = accessRemote(
+        preview,
+        token
+          ? githubAs({ token }, signal)
+          : async () => {
+              throw new Error();
+            },
+        () => new Discord({ preview, token: env.DISCORD_TOKEN }, signal),
+      );
+      const accepted = await decideBatch(
+        issue,
+        current.updated,
+        decision,
+        user.login,
+        remote,
+        (from, to) => store.transition(id, current.id, from, to),
+      );
+      if (!accepted) return conflict();
+      await agent.issueChanged(
+        current.id,
+        preview ? "모의 변경 상태 저장" : "대상별 변경 상태 저장",
+      );
+      return new Response(null, { status: 202 });
+    }
     if (issue.discord) {
       const input = z
         .strictObject({

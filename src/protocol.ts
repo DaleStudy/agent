@@ -65,7 +65,45 @@ export type DiscordTarget = {
 export function discordLink(channel: string, message?: string) {
   return `https://discord.com/channels/${discordGuild}/${channel}${message ? `/${message}` : ""}`;
 }
+export type Operation = "invite" | "role" | "reply" | "reaction";
+export interface BatchStep {
+  kind: Operation;
+  value?: string;
+  state: "available" | "excluded" | "ready" | "running" | "done" | "failed" | "held" | "unknown";
+  note?: string;
+  by?: string;
+  at?: number;
+  sent?: string;
+  nonce?: string;
+}
+export interface AccessSnapshot {
+  login: string;
+  githubId: number;
+  teamId: number;
+  team: string;
+  roleId: string;
+  discordId: string;
+  member: "active" | "pending" | "none";
+  hasRole: boolean;
+  roleName: string;
+  eligible: boolean;
+}
+export interface BatchRow {
+  original?: string;
+  channel: string;
+  message: string;
+  account?: AccessSnapshot;
+  problem?: string;
+  steps: BatchStep[];
+}
+export interface BatchChoice {
+  message: string;
+  operations: Operation[];
+  confirmed?: boolean;
+}
 export interface IssueProposal {
+  batch?: BatchRow[];
+  reviewer?: string;
   discord?: DiscordTarget;
   discordSummary?: string;
   pull?: Pull;
@@ -156,6 +194,7 @@ export const kinds = [
   "저장소 조사",
   "Discord 조회",
   "Discord 게시",
+  "일괄 변경",
   "이슈 작성",
   "이슈 관리",
   "PR 생성",

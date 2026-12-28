@@ -1,4 +1,5 @@
 import { MAX_NEURONS, type Message, type Source } from "../protocol";
+import { prepareBatch } from "./access-plan";
 import { catalogPath, type PublicRepo as Repository } from "./auth";
 import { Discord } from "./discord";
 import { discordChat, discordRequest } from "./discord-chat";
@@ -406,6 +407,14 @@ export async function research(
     };
   }
 
+  const batch = await prepareBatch(
+    messages,
+    preview,
+    read,
+    () => new Discord({ preview, token: discordToken }, signal),
+    step,
+  );
+  if (batch) return { ...batch, neurons: 0 };
   if (eligibilityRequest(question)) {
     stats.kind = "저장소 조사";
     step("공개 신청 글과 GitHub 팀 가입 상태 확인");

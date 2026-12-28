@@ -191,3 +191,36 @@ nav small {
   flex-shrink: 0;
   white-space: nowrap;
 }
+.batchTarget {
+  border-top: var(--rule);
+  padding-block: var(--spacing-12);
+  display: grid;
+  gap: var(--spacing-8);
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.batchTarget label {
+  display: flex;
+  gap: var(--spacing-8);
+  align-items: flex-start;
+  padding-block: var(--spacing-8);
+  cursor: pointer;
+}
+.batchTarget input {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  accent-color: var(--accent);
+}
+.batchStep {
+  background: var(--paper);
+  border: var(--rule);
+  border-radius: var(--radii-md);
+  padding: var(--spacing-8) var(--spacing-12);
+  display: grid;
+  gap: var(--spacing-8);
+}
+.batchTarget .batchStep span {
+  min-width: 0;
+  white-space: pre-wrap;
+}

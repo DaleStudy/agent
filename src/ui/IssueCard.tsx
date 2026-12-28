@@ -1,10 +1,11 @@
 import { Button, Tag } from "daleui";
+import type { BatchChoice } from "../protocol";
 import { type Choice, type IssueAction, type IssueProposal, issueBody } from "../protocol";
 
 export interface ReviewActions {
   preview?: boolean;
   busy?: boolean;
-  onDecision?: (action: IssueAction, choices?: Choice[]) => void;
+  onDecision?: (action: IssueAction, choices?: Choice[] | BatchChoice[]) => void;
   onRevise?: () => void;
   onContinue?: (text: string) => void;
 }

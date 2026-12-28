@@ -22,6 +22,7 @@ export function draftRequest(question: string) {
 export function activeIssue(messages: Message[]) {
   const last = messages.slice(0, -1).findLast((m) => m.role === "assistant")?.issue;
   return last &&
+    !last.batch &&
     !last.discord &&
     !last.pull &&
     !last.changes &&

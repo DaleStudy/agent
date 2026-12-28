@@ -64,7 +64,12 @@ const createRequest =
   /(?:PR|풀 리퀘스트).{0,8}(만들어|생성해|열어|준비해|올려)|(?:open|create) (?:a )?pr\b/i;
 function linkedIssue(messages: Message[]) {
   return messages.findLast(
-    (m) => m.issue?.state === "published" && !m.issue.changes && !m.issue.pull && !m.issue.discord,
+    (m) =>
+      m.issue?.state === "published" &&
+      !m.issue.changes &&
+      !m.issue.pull &&
+      !m.issue.discord &&
+      !m.issue.batch,
   )?.issue;
 }
 export function addressedPull(messages: Message[], question: string) {

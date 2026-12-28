@@ -1,5 +1,5 @@
 export type Account = { token: string; login: string; id: string };
-export type Send = (path: string, data?: unknown) => Promise<Response>;
+export type Send = (path: string, data?: unknown, method?: "PUT") => Promise<Response>;
 const pause = (attempt: number) =>
   new Promise((resolve) => setTimeout(resolve, 200 * 2 ** attempt));
 
@@ -15,9 +15,9 @@ export async function retry<T>(run: () => Promise<T>) {
   }
 }
 export function githubAs(user: Pick<Account, "token">, signal?: AbortSignal): Send {
-  return (path, data) =>
+  return (path, data, method) =>
     fetch(`https://api.github.com/${path}`, {
-      method: data ? "POST" : "GET",
+      method: method ?? (data ? "POST" : "GET"),
       redirect: "manual",
       cache: "no-store",
       signal: signal
