@@ -212,8 +212,7 @@ header {
 .answer > * + * {
   margin-top: 10px;
 }
-.answer ul,
-.finalReview ul {
+.answer ul {
   list-style: disc;
   padding-inline-start: 1.3rem;
 }
