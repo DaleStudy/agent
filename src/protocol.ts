@@ -52,7 +52,13 @@ export type IssueState =
   | "board"
   | "published";
 export const discordGuild = "775115965964222492";
-export type DiscordTarget = { channel: string; name: string; reply?: string; sent?: string };
+export type DiscordTarget = {
+  archived?: boolean;
+  channel: string;
+  name: string;
+  reply?: string;
+  sent?: string;
+};
 export function discordLink(channel: string, message?: string) {
   return `https://discord.com/channels/${discordGuild}/${channel}${message ? `/${message}` : ""}`;
 }

@@ -42,6 +42,7 @@ export function DiscordCard({
         {room.reply ? "답글" : "새 메시지"} ·{" "}
         {preview ? "가상 채널 · 실제 전송 없음" : "커뮤니티 봇으로 게시 · 멘션 알림 없음"}
       </small>
+      {room.archived && ready && <p>게시하면 보관된 스레드가 다시 열려요.</p>}
       {!preview && (
         <a
           href={discordLink(room.channel, room.sent ?? room.reply)}

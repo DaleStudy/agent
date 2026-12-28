@@ -128,7 +128,12 @@ it("does not expose private channels or their active threads even when the bot c
           type: 0,
           permission_overwrites: [{ id: discordGuild, deny: "65536", allow: "0" }],
         },
-        { id: other, name: "admin", type: 0, permission_overwrites: [] },
+        {
+          id: other,
+          name: "admin",
+          type: 0,
+          permission_overwrites: [{ id: discordGuild, deny: "1024", allow: "0" }],
+        },
       ]);
     return Response.json({
       threads: [
@@ -238,4 +243,117 @@ it("makes no requests without a production Discord binding", async () => {
   expect(reply.text).toContain("아직 준비되지");
   expect(fetcher).not.toHaveBeenCalled();
   expect(run).not.toHaveBeenCalled();
+});
+
+it("discovers new public channels and verifies public thread links against the parent and guild", async () => {
+  const added = "123456789876543210",
+    archived = "100000000000000015",
+    active = "100000000000000016";
+  const hidden = "100000000000000017",
+    foreign = "100000000000000018",
+    locked = "100000000000000019";
+  const sample = (id: string) => ({
+    id,
+    name: "topic",
+    type: id === hidden ? 12 : 11,
+    parent_id: added,
+    guild_id: id === foreign ? other : discordGuild,
+    thread_metadata: { archived: id === archived, locked: id === locked },
+  });
+  const fetcher = vi.fn(async (url: string) => {
+    if (url.endsWith("/roles")) return Response.json([{ id: discordGuild, permissions: "1024" }]);
+    if (url.endsWith("/channels"))
+      return Response.json([
+        {
+          id: added,
+          type: 15,
+          name: "new-forum",
+          parent_id: null,
+          permission_overwrites: [{ id: discordGuild, deny: "0", allow: "65536" }],
+        },
+        {
+          id: channel,
+          type: 2,
+          name: "private voice",
+          permission_overwrites: [{ id: discordGuild, deny: "0", allow: "65536" }],
+        },
+        {
+          id: other,
+          type: 0,
+          name: "no access",
+          permission_overwrites: [{ id: channel, deny: "0", allow: "65536" }],
+        },
+      ]);
+    if (url.endsWith("/active"))
+      return Response.json({ threads: [sample(active), sample(hidden), sample(foreign)] });
+    if (url.includes("/threads/archived/public"))
+      return Response.json({ threads: [sample(archived)] });
+    if (url.includes("/messages?"))
+      return Response.json([
+        {
+          id: "100000000000000031",
+          channel_id: archived,
+          author: { username: "user" },
+          content: "공개 글",
+        },
+      ]);
+    return Response.json(sample(url.split("/").at(-1) ?? ""));
+  });
+  vi.stubGlobal("fetch", fetcher);
+  await withDiscord({ preview: false, token: "token" }, signal, async (tools) => {
+    expect(JSON.parse(await tools.call("list_channels", {}))).toEqual([
+      { id: added, name: "new-forum", parent_id: null, type: 15 },
+    ]);
+    expect(
+      JSON.parse(await tools.call("list_threads", {})).map((r: { id: string }) => r.id),
+    ).toEqual([active]);
+    expect(await tools.call("list_threads", { channel: added, archived: true })).toContain(
+      archived,
+    );
+    expect(await tools.call("read_messages", { channel: archived })).toContain("공개 글");
+    for (const channel of [hidden, foreign, added])
+      await expect(tools.call("read_messages", { channel })).rejects.toThrow();
+    await expect(tools.call("list_threads", { channel: other, archived: true })).rejects.toThrow();
+    await expect(tools.call("draft_message", { channel: locked, body: "안내" })).rejects.toThrow();
+    expect(
+      JSON.parse(await tools.call("draft_message", { channel: archived, body: "안내" })).destination
+        .archived,
+    ).toBe(true);
+  });
+  expect(fetcher.mock.calls.filter(([url]) => url.includes("/messages?"))).toHaveLength(1);
+});
+
+it("does not reopen a thread when archiving happened after the user saw the draft", async () => {
+  const topic = "123456789876543210";
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") throw new Error("unexpected send");
+    if (url.endsWith("/roles")) return Response.json([{ id: discordGuild, permissions: "66560" }]);
+    if (url.endsWith("/channels"))
+      return Response.json([{ id: channel, name: "parent", type: 0, permission_overwrites: [] }]);
+    return Response.json({
+      id: topic,
+      type: 11,
+      name: "thread",
+      parent_id: channel,
+      guild_id: discordGuild,
+      thread_metadata: { archived: true },
+    });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  await expect(
+    postDiscord(
+      {
+        request: "공지",
+        board: false,
+        repo: "",
+        state: "ready",
+        draftOnly: false,
+        body: "내용",
+        revision: crypto.randomUUID(),
+        discord: { channel: topic, name: "thread" },
+      },
+      "token",
+    ),
+  ).rejects.toThrow();
+  expect(fetcher.mock.calls.every(([, init]) => init?.method === "GET")).toBe(true);
 });
