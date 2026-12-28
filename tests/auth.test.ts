@@ -36,7 +36,7 @@ test("GitHub App login binds state and an S256 challenge to a host-only cookie",
   expect(cookie).toMatch(/^__Host-.*HttpOnly.*Secure.*SameSite=Lax.*Path=\//);
 });
 
-function github() {
+function github(org = { state: "active", role: "member" }) {
   const membership = vi.fn(async () => Response.json({ state: "active" }));
   const exchange = vi.fn(async (_request: Request) =>
     Response.json({ access_token: "user-token", expires_in: 60 }),
@@ -51,10 +51,51 @@ function github() {
       return Response.json({ id: 123, login: "user" });
     if (request.url === "https://api.github.com/orgs/DaleStudy/teams/maintainer/memberships/user")
       return membership();
+    if (request.url.endsWith("/user/memberships/orgs/DaleStudy")) return Response.json(org);
+    if (request.url.endsWith("/orgs/DaleStudy/repos?type=public&per_page=100")) {
+      const repo = {
+        name: "coffee",
+        default_branch: "main",
+        private: false,
+        owner: { login: "DaleStudy" },
+        archived: true,
+        has_issues: false,
+        other: "ignored",
+      };
+      return Response.json([
+        repo,
+        { ...repo, name: "private", private: true },
+        { ...repo, owner: { login: "other" } },
+      ]);
+    }
     return new Response(null, { status: 404 });
   });
   return { exchange, membership };
 }
+
+test.each([
+  ["admin", "active", true],
+  ["member", "active", false],
+  ["admin", "pending", false],
+] as const)("checks organization %s with %s membership", async (role, state, admin) => {
+  github({ role, state });
+  const request = sessionRequest(await authRoute((await startLogin()).callback, env));
+  expect((await authenticate(request, env, true))?.admin).toBe(admin);
+});
+test("exposes only the public catalog and issue capabilities to research", async () => {
+  github();
+  const request = sessionRequest(await authRoute((await startLogin()).callback, env));
+  expect((await authenticate(request, env, false, true))?.catalog).toEqual([
+    {
+      name: "coffee",
+      default_branch: "main",
+      private: false,
+      owner: { login: "DaleStudy" },
+      archived: true,
+      has_issues: false,
+    },
+  ]);
+});
 
 function sessionRequest(response: Response) {
   const cookie = response.headers.getSetCookie().find((item) => item.startsWith("__Host-session="));

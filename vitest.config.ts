@@ -13,6 +13,7 @@ export default defineConfig({
               compatibilityDate: "2026-08-01",
               compatibilityFlags: ["nodejs_compat"],
               d1Databases: ["DB"],
+              r2Buckets: ["PATCHES"],
               bindings: { MIGRATIONS: await readD1Migrations("./drizzle") },
             },
           })),

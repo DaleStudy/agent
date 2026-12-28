@@ -39,7 +39,7 @@ function fixtures(plan: unknown, items: unknown[], drafts: unknown[] = []) {
       vi.fn(),
       new AbortController().signal,
     );
-  return { ask, read };
+  return { ask, read, run };
 }
 
 it("prepares only inactive public issues, not private results, PRs or recently updated items", async () => {
@@ -109,7 +109,7 @@ it("does not convert a request to delete into an editable change", async () => {
 });
 
 it("keeps the requested issue and verbatim quoted comment even when the model picks another number", async () => {
-  const { ask, read } = fixtures(
+  const { ask, read, run } = fixtures(
     { intent: "manage", action: "comment", repo: "skills", numbers: [43] },
     [original],
     [{ index: 0, comment: "다른 문장" }],
@@ -117,6 +117,7 @@ it("keeps the requested issue and verbatim quoted comment even when the model pi
   const { issue } = await ask('DaleStudy/skills#17에 "검토 감사합니다."라고 댓글을 달아 줘');
   expect(issue?.changes?.[0].patch).toEqual({ kind: "comment", comment: "검토 감사합니다." });
   expect(read.mock.calls.at(-1)?.[0]).toMatch(/issues\/17$/);
+  expect(run).toHaveBeenCalledTimes(1);
 });
 it("does not treat the canonical issue as another issue to close", async () => {
   const { ask, read } = fixtures(

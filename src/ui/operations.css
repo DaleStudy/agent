@@ -1,0 +1,134 @@
+.folders {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.folders button,
+.notify {
+  font-size: var(--font-sizes-sm);
+  padding: 6px 8px;
+  border-radius: var(--radii-md);
+}
+.folders button[aria-pressed="true"],
+.notify[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--colors-fg-brand-active);
+  font-weight: 600;
+}
+nav input {
+  width: 100%;
+  margin-bottom: 8px;
+}
+nav input,
+.options input,
+.admin :is(input, select) {
+  background: var(--paper);
+  border: var(--rule);
+  border-radius: var(--radii-md);
+  padding: 8px 10px;
+  min-width: 0;
+  font-size: 1rem;
+  color: inherit;
+}
+nav small {
+  display: block;
+  margin: 8px;
+}
+.manage {
+  margin-left: auto;
+}
+.options {
+  position: absolute;
+  right: 12px;
+  top: 4.4rem;
+  max-width: calc(100vw - 24px);
+  z-index: 2;
+  background: var(--paper);
+  padding: 16px;
+  box-shadow: 0 4px 24px #0002;
+  border: var(--rule);
+  border-radius: var(--radii-lg);
+}
+.options form {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.options input,
+.admin input {
+  flex: 1;
+}
+.attached {
+  display: block;
+  text-decoration: underline;
+  margin-top: 8px;
+}
+.attached img {
+  max-width: 100%;
+  max-height: 12rem;
+  display: block;
+}
+.admin {
+  max-width: 64rem;
+  padding: clamp(16px, 4vw, 48px);
+  margin: auto;
+  line-height: 1.7;
+}
+.admin h1 {
+  font-size: 1.4rem;
+}
+.admin h2 {
+  font-size: 1.2rem;
+  margin-block: 20px 10px;
+}
+.admin h3 {
+  font-weight: 600;
+  margin-top: 14px;
+}
+.figures,
+.breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.figures > div,
+.auditRead section {
+  background: var(--panel);
+  border-radius: var(--radii-md);
+  padding: 16px;
+}
+.figures strong {
+  display: block;
+  font-size: 1.2rem;
+  font-variant-numeric: tabular-nums;
+}
+.breakdown {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+.bar {
+  display: grid;
+  grid-template-columns: 6rem 1fr 3rem;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.adminRow {
+  padding: 12px 0;
+  border-top: var(--rule);
+}
+.adminRow span:nth-child(2) {
+  flex: 1;
+}
+.adminRow form,
+.auditRead section {
+  margin-top: 12px;
+}
+.auditRead p,
+.auditRead pre {
+  white-space: pre-wrap;
+}
+.composer form button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}

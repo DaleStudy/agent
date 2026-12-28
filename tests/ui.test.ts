@@ -169,3 +169,19 @@ it("batches progress signals and cancels queued reads on session switch", async 
   await vi.advanceTimersByTimeAsync(500);
   expect(fetcher).toHaveBeenCalledTimes(4);
 });
+
+it("only notifies users who opt in, once at approval and once at completion", async () => {
+  const { notifications } = await import("../src/ui/session");
+  const events = vi.fn();
+  const update = notifications(events);
+  const session = { id: "s", updatedAt: 1, title: "t", status: "running" as const };
+  update([session], true);
+  update([{ ...session, status: "waiting" }], false);
+  update([{ ...session, status: "waiting" }], true);
+  expect(events).not.toHaveBeenCalled();
+  update([session], true);
+  update([{ ...session, status: "waiting" }], true);
+  update([{ ...session, status: "waiting" }], true);
+  update([{ ...session, status: "completed" }], true);
+  expect(events.mock.calls.map((call) => call[1])).toEqual(["waiting", "completed"]);
+});

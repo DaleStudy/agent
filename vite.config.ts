@@ -5,7 +5,7 @@ import { defineConfig } from "vite";
 export default defineConfig(({ mode }) => ({
   plugins: [
     cloudflare({
-      configPath: process.env.PREVIEW_CONFIG,
+      configPath: process.env.WORKER_CONFIG,
       remoteBindings: mode === "remote",
       viteEnvironment: { name: "ssr" },
     }),

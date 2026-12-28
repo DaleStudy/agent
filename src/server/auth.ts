@@ -77,10 +77,64 @@ async function maintainer(token: string) {
   return state === "active" ? { id: String(id), login } : null;
 }
 
-export async function authenticate(request: Request, env: AuthEnv) {
+export interface PublicRepo {
+  name: string;
+  private: boolean;
+  owner: { login: string };
+  default_branch: string;
+  description?: string | null;
+  archived?: boolean;
+  has_issues?: boolean;
+}
+export interface Identity {
+  id: string;
+  login: string;
+  admin?: boolean;
+  catalog?: PublicRepo[];
+}
+export const catalogPath = "orgs/DaleStudy/repos?type=public&per_page=100";
+async function publicRepos(token: string) {
+  const response = await fetch(`https://api.github.com/${catalogPath}`, {
+    redirect: "manual",
+    cache: "no-store",
+    headers: { Authorization: `Bearer ${token}`, "User-Agent": "dalestudy-agent" },
+  });
+  if (!response.ok) return;
+  const repos = await response.json<PublicRepo[]>();
+  return repos
+    .filter((r) => r.private === false && r.owner.login === "DaleStudy")
+    .map(({ name, default_branch, description, archived, has_issues }) => ({
+      archived,
+      has_issues,
+      name,
+      default_branch,
+      description,
+      private: false,
+      owner: { login: "DaleStudy" },
+    }));
+}
+
+export async function authenticate(
+  request: Request,
+  env: AuthEnv,
+  role = false,
+  catalog = false,
+): Promise<Identity | null> {
   try {
     const token = await unseal(request, env, session);
-    return token ? await maintainer(token) : null;
+    if (!token) return null;
+    const user = await maintainer(token);
+    if (user && catalog)
+      return { ...user, catalog: await publicRepos(token).catch(() => undefined) };
+    if (!user || !role) return user;
+    const membership = await fetch("https://api.github.com/user/memberships/orgs/DaleStudy", {
+      redirect: "manual",
+      cache: "no-store",
+      headers: { Authorization: `Bearer ${token}`, "User-Agent": "dalestudy-agent" },
+    }).catch(() => null);
+    if (!membership?.ok) return user;
+    const org = await membership.json<{ role: string; state: string }>();
+    return { ...user, admin: org.state === "active" && org.role === "admin" };
   } catch {
     return null;
   }
