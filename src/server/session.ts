@@ -1,7 +1,8 @@
 import { Agent, type FiberRecoveryContext } from "agents";
 import { MAX_NEURONS } from "../protocol";
-import type { AuthEnv, PublicRepo } from "./auth";
+import { type AuthEnv, issueToken, type PublicRepo } from "./auth";
 import { fileKey, materials, type Upload } from "./files";
+import { githubAs } from "./github-user";
 import { classify, metrics, titleFor } from "./metrics";
 import { publicRead } from "./public-read";
 import { research } from "./research";
@@ -99,6 +100,7 @@ export class ResearchSession extends Agent<
           const attachments = refs?.length
             ? await materials(this.env.PATCHES, this.name, refs)
             : undefined;
+          const env = this.env;
           const answer = await research(
             this.env.AI,
             messages,
@@ -145,6 +147,17 @@ export class ResearchSession extends Agent<
             {
               catalog,
               discordToken: this.env.PREVIEW === "true" ? undefined : this.env.DISCORD_TOKEN,
+              githubRead:
+                login && env.PREVIEW !== "true"
+                  ? async (path, data) => {
+                      const token = await issueToken(
+                        new Request(login.origin, { headers: { Cookie: login.cookie } }),
+                        env,
+                      );
+                      if (!token) throw new TaskError("다시 로그인해 주세요.");
+                      return githubAs({ token }, combined)(path, data);
+                    }
+                  : undefined,
               fallback: login
                 ? (path: string) => {
                     const url = new URL("/public-read", login.origin);

@@ -3,9 +3,7 @@ import { discordGuild } from "../protocol";
 import type { Discord } from "./discord";
 import { type Channel, DiscordDenied, DiscordMissing, examplePost, id } from "./discord-data";
 
-export function koreaTime(time: number) {
-  return new Date(time + 9 * 3600000).toISOString().replace("Z", "+09:00");
-}
+import { koreaTime } from "./korea-time";
 
 export const postQuery = z.strictObject({
   channel: id,
