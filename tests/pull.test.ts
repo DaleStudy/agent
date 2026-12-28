@@ -90,6 +90,21 @@ it("uses the published issue and repo instructions to prepare a tested PR, then 
         body: "Fix the link",
       },
     },
+    {
+      role: "assistant",
+      text: "전송 완료",
+      id: "posted",
+      sources: [],
+      issue: {
+        state: "published",
+        repo: "",
+        request: "공지",
+        board: false,
+        draftOnly: false,
+        discord: { channel: "1280152682044063837", name: "design" },
+        body: "안내",
+      },
+    },
   ]);
   expect(result.issue).toMatchObject({
     state: "ready",

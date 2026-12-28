@@ -58,6 +58,7 @@ export function discordLink(channel: string, message?: string) {
 }
 export interface IssueProposal {
   discord?: DiscordTarget;
+  discordSummary?: string;
   pull?: Pull;
   changes?: Change[];
   revision?: string;

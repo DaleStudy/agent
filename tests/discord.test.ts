@@ -189,3 +189,53 @@ it("uses Discord as evidence for a GitHub draft without passing message text to 
     ),
   ).toBe(true);
 });
+
+it("pins a reply to the supplied link and keeps a Discord issue request in GitHub", async () => {
+  const { discordRequest, discordChat } = await import("../src/server/discord-chat");
+  const text = `https://discord.com/channels/${discordGuild}/${channel}/100000000000000101 여기에 답글 작성`;
+  const history = [{ role: "user" as const, id: "1", text, sources: [] }];
+  const ask = vi.fn(async () =>
+    JSON.stringify({
+      name: "draft_message",
+      arguments: { channel, reply: "100000000000000102", body: "확인했습니다" },
+    }),
+  );
+  expect(
+    (await discordChat({ preview: true }, history, ask, vi.fn(), signal)).issue,
+  ).toBeUndefined();
+  ask.mockResolvedValueOnce(
+    JSON.stringify({
+      name: "draft_message",
+      arguments: { channel, reply: "100000000000000101", body: "확인했습니다" },
+    }),
+  );
+  const proposal = (await discordChat({ preview: true }, history, ask, vi.fn(), signal)).issue;
+  expect(proposal).toMatchObject({
+    state: "ready",
+    discord: { channel, reply: "100000000000000101" },
+  });
+  expect(
+    discordRequest([{ ...history[0], text: "DaleStudy/agent에 Discord 연동 이슈 만들어 줘" }]),
+  ).toBe(false);
+  expect(
+    discordRequest([
+      { ...history[0], role: "assistant", issue: proposal },
+      { ...history[0], text: "문장을 짧게 다듬어 줘" },
+    ]),
+  ).toBe(true);
+});
+
+it("makes no requests without a production Discord binding", async () => {
+  const run = vi.fn();
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const reply = await research(
+    { run } as unknown as Ai,
+    [{ role: "user", id: "1", text: "Discord 채널 목록", sources: [] }],
+    vi.fn(),
+    signal,
+  );
+  expect(reply.text).toContain("아직 준비되지");
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
+});

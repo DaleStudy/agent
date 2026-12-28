@@ -38,6 +38,7 @@ export function discordRequest(messages: Message[]) {
   }
   if (/github|깃허브|저장소|이슈|\bPR\b/i.test(last)) return false;
   const previous = messages.slice(0, -1).findLast((m) => m.role === "assistant");
+  if (previous?.issue && !previous.issue.discord) return false;
   return (
     (!!previous?.issue?.discord && previous.issue.state === "ready") ||
     (!!previous?.sources.some((s) => s.url.startsWith(discordLink(""))) &&
@@ -126,6 +127,11 @@ export async function discordChat(
         if (!rows.length)
           return {
             text: "대상이 되는 메시지를 찾지 못했어요. 채널이나 검색어를 확인해 주세요.",
+            sources,
+          };
+        if (rows.every((row) => !row.content.trim()))
+          return {
+            text: "읽을 수 있는 메시지 본문이 없어요. 텍스트가 있는 대화인지, 봇이 메시지 내용을 읽을 수 있는지 확인해 주세요.",
             sources,
           };
         const quotes = rows
