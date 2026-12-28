@@ -380,3 +380,79 @@ it("retains owner-only attachments across trash and restore and purges R2 and se
   expect((await bindings.PATCHES.list({ prefix: `${id}/` })).objects).toHaveLength(0);
   expect((await manage("restore")).status).toBe(409);
 });
+
+function community(env: Bindings, body: unknown, origin = "https://example.org") {
+  return api(
+    new Request("https://example.org/api/community", {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+    env,
+  );
+}
+it("forwards only validated commands with the authenticated actor", async () => {
+  const send = vi.fn().mockResolvedValue(Response.json({ runs: [], teams: [] }));
+  const target = { ...bindings, COMMUNITY: { fetch: send } } as unknown as Bindings;
+  const command = { action: "history" };
+  vi.mocked(authenticate).mockResolvedValue(null);
+  expect((await community(target, command)).status).toBe(401);
+  vi.mocked(authenticate).mockResolvedValue(user);
+  expect((await community(target, command, "https://foreign.test")).status).toBe(403);
+  for (const bad of [
+    { ...command, actor: "13" },
+    { action: "schedule" },
+    { action: "preview", kind: "shell" },
+    { action: "approve", id: "bad", body: "change" },
+  ])
+    expect((await community(target, bad)).status).toBe(400);
+  expect(send).not.toHaveBeenCalled();
+  const response = await community(target, command);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  expect(JSON.parse(send.mock.calls[0][1].body)).toEqual({ actor: "42", command });
+});
+it("keeps previews isolated from production, invalidates edits and binds approvals to the owner", async () => {
+  const send = vi.fn();
+  let actor = "111";
+  const target = {
+    ...bindings,
+    PREVIEW: "true",
+    LOGIN: { fetch: async () => Response.json({ id: actor, login: "alice" }) },
+    COMMUNITY: { fetch: send },
+  } as unknown as Bindings;
+  const run = async (body: unknown) =>
+    (await community(target, body)).json<{
+      runs: { id: string; status: string; body: string }[];
+    }>();
+  for (const kind of ["gratitude", "publish", "praise", "daleui", "signup", "verify", "ranking"]) {
+    const [draft] = (
+      await run({
+        action: "preview",
+        kind,
+        input:
+          kind === "verify"
+            ? {
+                github: "alice",
+                discord: "123456789012345678",
+                team: "leetcode09",
+                role: "leetcode09",
+              }
+            : undefined,
+      })
+    ).runs;
+    expect(draft.status).toBe("ready");
+    if (kind !== "ranking") continue;
+    const [edited] = (await run({ action: "edit", id: draft.id, body: "수정본" })).runs;
+    expect((await community(target, { action: "approve", id: draft.id })).status).toBe(409);
+    actor = "222";
+    expect((await community(target, { action: "approve", id: edited.id })).status).toBe(409);
+    actor = "111";
+    expect((await run({ action: "approve", id: edited.id })).runs[0]).toMatchObject({
+      status: "done",
+      body: "수정본",
+    });
+    expect((await run({ action: "preview", kind })).runs[0].id).toBe(edited.id);
+  }
+  expect(send).not.toHaveBeenCalled();
+});

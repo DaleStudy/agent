@@ -40,6 +40,15 @@ export class ResearchSession extends Agent<
   async issueChanged(job: string, label: string) {
     this.record(job, label);
   }
+  async historyByJob() {
+    const rows = this.sql<{ job: string; label: string }>`select job,label from steps order by seq`;
+    const grouped: Record<string, string[]> = {};
+    for (const row of rows) {
+      grouped[row.job] ??= [];
+      grouped[row.job].push(row.label);
+    }
+    return grouped;
+  }
   async steps() {
     return this.sql<{ label: string }>`select label from steps order by seq`.map(
       (row) => row.label,

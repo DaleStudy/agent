@@ -1,7 +1,7 @@
 body {
-  --rule: 1px solid var(--colors-border-neutral);
+  --rule: 1px solid color-mix(in srgb, var(--ink) 13%, var(--paper));
   --paper: var(--colors-app-bg);
-  --panel: var(--colors-bg-neutral-hover);
+  --panel: color-mix(in srgb, var(--ink) 4%, var(--paper));
   --ink: var(--colors-fg-neutral-active);
   --muted: var(--colors-fg-neutral);
   --accent: var(--colors-bg-solid-brand);
@@ -79,9 +79,10 @@ aside,
 }
 aside {
   background: var(--panel);
-  padding: var(--spacing-20);
+  padding: 18px 14px 12px;
   border-right: var(--rule);
-  gap: var(--spacing-20);
+  gap: var(--spacing-12);
+  overflow: auto;
 }
 aside > div:first-child {
   font-size: var(--font-sizes-lg);
@@ -106,7 +107,7 @@ nav {
   justify-content: space-between;
   gap: var(--spacing-8);
   font-size: var(--font-sizes-sm);
-  padding: var(--spacing-12);
+  padding: 10px;
   width: 100%;
   border: 1px solid transparent;
   border-radius: var(--radii-md);
@@ -123,8 +124,7 @@ nav {
   background: var(--colors-bg-neutral-active);
 }
 .session[aria-current] {
-  background: var(--paper);
-  border-color: var(--colors-border-brand-active);
+  background: var(--colors-bg-brand-hover);
   color: var(--colors-fg-brand-active);
   font-weight: 600;
 }
@@ -137,20 +137,33 @@ footer {
 footer strong {
   color: var(--ink);
 }
-footer > div:first-child,
-footer form {
+footer {
   border-top: var(--rule);
-  padding-top: var(--spacing-16);
-  margin-top: var(--spacing-12);
-  margin-bottom: var(--spacing-8);
+  padding-top: 10px;
 }
-footer form {
-  margin-bottom: 0;
+.usage {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  flex-wrap: wrap;
 }
 progress {
   width: 100%;
-  height: var(--spacing-8);
+  height: 4px;
   accent-color: var(--accent);
+  display: block;
+  margin: 6px 0;
+}
+footer .account {
+  padding: 0;
+  background: transparent;
+}
+:where(.account) summary {
+  padding: 8px 0;
+}
+.account[open] > :not(summary) {
+  display: block;
+  margin: 6px 0;
 }
 .mobile {
   display: none;
@@ -160,7 +173,7 @@ header {
   display: flex;
   align-items: center;
   gap: var(--spacing-12);
-  height: 4.5rem;
+  height: 4rem;
   flex-shrink: 0;
   border-bottom: var(--rule);
   padding-inline: var(--spacing-32);
@@ -186,23 +199,52 @@ header {
   line-height: 1.75;
 }
 .bubble {
-  background: var(--accent);
-  color: var(--colors-fg-solid-brand);
+  background: var(--panel);
+  color: var(--ink);
   border-radius: var(--radii-lg) var(--radii-lg) var(--radii-sm) var(--radii-lg);
   padding: var(--spacing-12) var(--spacing-20);
-  max-width: 85%;
+  max-width: 88%;
   align-self: flex-end;
 }
 .answer {
   margin-top: var(--spacing-12);
 }
-.sources {
-  display: grid;
-  gap: var(--spacing-8);
-  font-size: var(--font-sizes-sm);
-  margin-top: var(--spacing-16);
-  padding-top: var(--spacing-16);
-  border-top: var(--rule);
+.answer > * + * {
+  margin-top: 10px;
+}
+.answer ul,
+.finalReview ul {
+  list-style: disc;
+  padding-inline-start: 1.3rem;
+}
+.answer pre {
+  overflow: auto;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--panel);
+}
+.answer code {
+  font:
+    0.9em / 1.6 "JetBrains Mono Variable",
+    monospace;
+  background: var(--panel);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+.answer .citation {
+  color: var(--colors-fg-brand-active);
+  font-size: 0.87em;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sources a {
+  margin-top: 8px;
+}
+.failureStep {
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 0.9rem;
 }
 .issueCard a {
   color: var(--colors-fg-brand-active);
@@ -405,10 +447,6 @@ textarea {
     monospace;
   tab-size: 2;
 }
-aside {
-  gap: var(--spacing-12);
-  overflow: auto;
-}
 nav {
   min-height: 9rem;
 }
@@ -445,4 +483,18 @@ nav {
     gap: 4px;
     padding: 8px;
   }
+}
+
+.thread details.sources {
+  margin-top: 8px;
+}
+.thread > details,
+.thread > article > .sources {
+  background: transparent;
+  padding: 6px 0;
+}
+.thread > details summary,
+.thread > article > .sources summary {
+  font-weight: 500;
+  color: var(--muted);
 }
