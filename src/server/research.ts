@@ -1,5 +1,5 @@
 import { MAX_NEURONS, type Message, type Source } from "../protocol";
-import { activeIssue, prepareIssue } from "./issue-draft";
+import { activeIssue, draftRequest, prepareIssue } from "./issue-draft";
 
 // eval/2026-12-27.json: uncached input ~0.0273, output ~0.1091 Neurons/token.
 // 44k UTF-8 input bytes + 1,500 output tokens leave room for chat framing.
@@ -235,8 +235,14 @@ export async function research(
       );
   const parsed =
     typeof plan === "string" ? JSON.parse(plan.replace(/^```(?:json)?\s*|\s*```$/g, "")) : plan;
-  if (!Array.isArray(parsed) || previous) {
-    const draft = await prepareIssue(parsed, repos, messages, github, ask, step);
+  if (!Array.isArray(parsed) || previous || draftRequest(question)) {
+    const selection = Array.isArray(parsed)
+      ? {
+          intent: previous?.draftOnly || draftRequest(question) ? "draft" : "create",
+          repo: parsed.length === 1 ? parsed[0]?.repo : undefined,
+        }
+      : parsed;
+    const draft = await prepareIssue(selection, repos, messages, github, ask, step);
     return { ...draft, neurons: Math.ceil(neurons ?? MAX_NEURONS) };
   }
   const targets: Target[] = parsed;

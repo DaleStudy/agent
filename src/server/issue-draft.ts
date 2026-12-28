@@ -13,6 +13,12 @@ type Repo = { name: string; default_branch: string; archived?: boolean; has_issu
 type Ask = (system: string, data: string, bytes: number, tokens: number) => Promise<string>;
 type Reply = { issue: IssueProposal; text: string; sources: Source[] };
 
+export function draftRequest(question: string) {
+  return /이슈(?:를|의)?\s*초안(?:만|을|으로)?\s*(?:작성|만들|써|부탁|준비)|이슈\s*초안만|\bdraft (?:an? |the )?(?:github )?issue\b/i.test(
+    question,
+  );
+}
+
 export function activeIssue(messages: Message[]) {
   const last = messages.slice(0, -1).findLast((m) => m.role === "assistant")?.issue;
   return last && ["choose", "duplicate", "missing", "draft", "ready"].includes(last.state)
@@ -40,7 +46,11 @@ export async function prepareIssue(
   const issue: IssueProposal = {
     request,
     draftOnly:
-      question === "등록할 최종안 준비" ? false : (last?.draftOnly ?? selection.intent === "draft"),
+      question !== "등록할 최종안 준비" &&
+      (draftRequest(question) ||
+        /게시하지\s*마|등록하지\s*마/.test(question) ||
+        last?.draftOnly === true ||
+        selection.intent === "draft"),
     state: "choose",
     repo: repo?.name ?? "",
     board: !["daleui", "daleui.com", "ai-study", "leetcode-study"].includes(

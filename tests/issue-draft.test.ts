@@ -153,3 +153,17 @@ it("keeps duplicate confirmation separate from final approval and preserves the 
   expect(JSON.stringify(run.mock.calls.at(-1))).toContain(draft.title);
   expect(calls.mock.calls.filter(([url]) => url.includes("/search/issues"))).toHaveLength(1);
 });
+
+it.each([[{ repo: "coffee", terms: ["문서"] }], { intent: "create", repo: "coffee" }])(
+  "keeps explicit draft-only requests off the publication path even if the planner disagrees (%j)",
+  async (plan) => {
+    github({ "coffee/AGENTS.md": "기존 절차 참고" });
+    const { send } = chat(plan, {
+      form: 0,
+      title: "신청 안내",
+      answers: { 배경: "참여", "할 일": "정리", "완료 조건": "모바일 확인" },
+    });
+    const reply = await send("DaleStudy/coffee에 신청 안내 이슈 초안만 작성해 줘. 게시하지 마.");
+    expect(reply.issue).toMatchObject({ repo: "coffee", state: "draft", draftOnly: true });
+  },
+);
