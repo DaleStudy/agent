@@ -7,7 +7,6 @@ import {
   type Source,
 } from "../protocol";
 import { type Access, DiscordDenied, message, target, withDiscord } from "./discord";
-
 import type { SearchIssues } from "./issue-search";
 import { TaskError } from "./task-error";
 
@@ -103,7 +102,10 @@ export async function discordChat(
           question,
         ) ||
           prior?.state === "ready");
+      const recall = !link && !previous?.issue && previous?.sources.length ? previous : undefined;
       const context = [
+        recall &&
+          '직전 조사 결과를 이어서 정리하거나 범위를 좁히려면 첫 호출로 {"name":"recall_sources","arguments":{}}를 사용하세요. 다른 대상을 새로 조회할 때는 사용하지 마세요.',
         `도구: ${tools.catalog}`,
         searchIssues &&
           'search_issues는 DaleStudy 공개 저장소 이슈를 검색합니다. 예시 {"name":"search_issues","arguments":{"repo":"daleui","terms":["focus"]}}. 서비스와 비교가 필요할 때 짧은 주제어 1~3개만 사용하세요. 메시지 원문과 사용자 정보는 검색어로 보내지 마세요.',
@@ -165,6 +167,19 @@ export async function discordChat(
         if (seen.has(key))
           return finish("같은 조회가 반복되어 멈췄어요. 확인할 범위를 좁혀 주세요.");
         seen.add(key);
+        if (next.name === "recall_sources") {
+          if (!recall || turn !== 0 || Object.keys(args).length)
+            return finish("이어 볼 조사 결과를 찾지 못했어요. 어떤 자료를 확인할까요?");
+          step("이 세션의 직전 답변과 출처 확인");
+          sources.push(...recall.sources);
+          evidence.push(
+            [
+              `직전 답변: ${JSON.stringify(recall.text.slice(0, 3000))}`,
+              ...sources.map((source, i) => `[${i + 1}] ${JSON.stringify(source.url)}`),
+            ].join("\n"),
+          );
+          continue;
+        }
         if (next.name === "list_channels")
           return sources.length ? finish("확인할 채널을 알려 주세요.") : list(channels);
         if (next.name === "search_issues" && searchIssues) {

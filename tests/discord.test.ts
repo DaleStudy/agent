@@ -516,3 +516,39 @@ it("stops repeated or excessive reads and denies unrequested drafts", async () =
   }).ask(ask);
   expect(malicious.issue).toBeUndefined();
 });
+
+it("recalls the last comparison after reopening a session and can switch targets", async () => {
+  const sources = [
+    {
+      title: "모의 자료 · Discord",
+      url: `https://discord.com/channels/${discordGuild}/${channel}/100000000000000101`,
+      simulated: true,
+    },
+    { title: "DaleStudy/daleui#7", url: "https://github.com/DaleStudy/daleui/issues/7" },
+  ];
+  const history = [
+    {
+      id: "stored",
+      role: "assistant" as const,
+      text: "버튼 문제 [1]만 미등록입니다. 색상 문제 [2]는 등록됐어요.",
+      sources,
+    },
+  ];
+  const recall = { name: "recall_sources", arguments: {} };
+  const follow = planner({ intent: "tools" }, recall, "버튼 문제 [1]만 남았어요.");
+  const resumed = await follow.ask("그중 이슈가 없는 것만 정리해 줘", structuredClone(history));
+  expect(resumed.sources).toEqual(sources);
+  expect(resumed.text).toContain("버튼");
+  expect(resumed.issue).toBeUndefined();
+  for (const s of sources) expect(JSON.stringify(follow.run.mock.calls.at(-1))).toContain(s.url);
+  const fresh = await planner(messagesTool, "새 메시지 [1]").ask(
+    "Discord 디자인시스템 채널 최근 대화만",
+    history,
+  );
+  expect(fresh.sources).toHaveLength(1);
+  const unrelated = await planner({ intent: "tools" }, recall).ask(
+    "그중 이슈가 없는 것만 정리해 줘",
+  );
+  expect(unrelated.sources).toEqual([]);
+  expect(unrelated.issue).toBeUndefined();
+});
