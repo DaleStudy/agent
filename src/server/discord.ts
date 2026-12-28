@@ -2,21 +2,10 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { discordGuild, type IssueProposal } from "../protocol";
+import { listMembers, listPosts, memberQuery, postQuery } from "./discord-activity";
+import { type Channel, channel, channels, DiscordDenied, id } from "./discord-data";
 
-const id = z.string().regex(/^\d{15,20}$/);
-const channel = z.object({
-  id,
-  name: z.string(),
-  type: z.number(),
-  parent_id: id.nullish(),
-  guild_id: id.optional(),
-  thread_metadata: z.object({ archived: z.boolean(), locked: z.boolean().optional() }).optional(),
-  permission_overwrites: z.array(z.object({ id, deny: z.string(), allow: z.string() })).optional(),
-});
-type Channel = z.infer<typeof channel>;
-const channels = z
-  .array(channel.optional().catch(undefined))
-  .transform((rows) => rows.filter((room) => room !== undefined));
+export { DiscordDenied } from "./discord-data";
 export const message = z.object({
   id,
   channel_id: id,
@@ -50,14 +39,26 @@ const thread = "100000000000000011";
 const examples: Channel[] = [
   { id: sample, name: "디자인시스템", type: 0 },
   { id: "1229860988170403901", name: "리트코드", type: 0 },
-  { id: "1513687699729416232", name: "블로그-스터디", type: 0 },
+  { id: "1513687699729416232", name: "블로그-스터디", type: 15 },
 ];
 export type Access = { preview: boolean; token?: string };
-export class DiscordDenied extends Error {}
-class Discord {
+export class Discord {
   private channels?: Channel[];
+  private roleData?: unknown;
+  async roles() {
+    if (this.access.preview)
+      return [
+        { id: "100000000000000903", name: "코치" },
+        { id: "100000000000000904", name: "스터디원" },
+      ];
+    this.roleData ??= await this.request(`/guilds/${discordGuild}/roles`);
+    return z
+      .array(z.object({ id, name: z.string() }))
+      .parse(this.roleData)
+      .filter((r) => r.id !== discordGuild);
+  }
   constructor(
-    private access: Access,
+    readonly access: Access,
     private signal: AbortSignal,
   ) {}
   async request(path: string, body?: unknown) {
@@ -93,6 +94,7 @@ class Discord {
       this.request(`/guilds/${discordGuild}/channels`),
       this.request(`/guilds/${discordGuild}/roles`),
     ]);
+    this.roleData = roles;
     const everyone = z
       .array(
         z
@@ -113,24 +115,65 @@ class Discord {
       );
     return this.channels;
   }
-  async threads(parent?: string, archived = false) {
+  async threadPage(parent?: string, archived = false, before?: string) {
     const parents = (await this.list()).filter((p) => !parent || p.id === parent);
-    if (parent && !parents.length) throw new DiscordDenied();
-    if (archived && !parent) throw new DiscordDenied();
-    if (this.access.preview)
-      return !archived && (!parent || parent === sample)
-        ? [{ id: thread, type: 11, name: "버튼 접근성", parent_id: sample }]
-        : [];
-    const { threads } = z
-      .object({ threads: channels })
+    if ((parent && !parents.length) || (archived && !parent)) throw new DiscordDenied();
+    if (this.access.preview) {
+      const rows: Channel[] = [
+        { id: thread, type: 11, name: "버튼 접근성", parent_id: sample },
+        {
+          id: "100000000000000012",
+          type: 11,
+          name: "첫 글",
+          parent_id: "1513687699729416232",
+          owner_id: "100000000000000901",
+          thread_metadata: { archived: false, create_timestamp: new Date().toISOString() },
+        },
+      ];
+      return {
+        items: archived ? [] : rows.filter((t) => !parent || parent === t.parent_id),
+        more: false,
+        cursor: undefined,
+        partial: false,
+      };
+    }
+    const params = new URLSearchParams({ limit: "100" });
+    if (before) params.set("before", before);
+    const data = z
+      .object({ threads: z.array(z.unknown()), has_more: z.boolean().optional() })
       .parse(
         await this.request(
           archived
-            ? `/channels/${parent}/threads/archived/public?limit=100`
+            ? `/channels/${parent}/threads/archived/public?${params}`
             : `/guilds/${discordGuild}/threads/active`,
         ),
       );
-    return threads.filter((t) => publicThread(t, parents));
+    const rows = channels.parse(data.threads);
+    return {
+      items: rows.filter((t) => publicThread(t, parents)),
+      more: archived && !!data.has_more,
+      cursor: rows.at(-1)?.thread_metadata?.archive_timestamp,
+      partial: rows.length !== data.threads.length,
+    };
+  }
+  async threads(parent?: string, archived = false) {
+    return (await this.threadPage(parent, archived)).items;
+  }
+  async scanThreads(parent: string, from = 0) {
+    const active = await this.threadPage(parent);
+    const all = new Map(active.items.map((t) => [t.id, t]));
+    let partial = active.partial;
+    let before: string | undefined;
+    for (let i = 0; i < 5; i++) {
+      const page = await this.threadPage(parent, true, before);
+      for (const t of page.items) if (!all.has(t.id)) all.set(t.id, t);
+      partial ||= page.partial;
+      if (!page.more || (page.cursor && Date.parse(page.cursor) < from))
+        return { items: [...all.values()], partial };
+      if (!page.cursor || page.cursor === before) break;
+      before = page.cursor;
+    }
+    return { items: [...all.values()], partial: true };
   }
   async resolve(value: string): Promise<Channel> {
     const rooms = await this.list();
@@ -240,6 +283,29 @@ export async function withDiscord<T>(
     },
     ({ channel, archived }) =>
       result(async () => (await discord.threads(channel, archived)).map(brief)),
+  );
+  server.registerTool(
+    "list_posts",
+    {
+      description:
+        "공개 채널의 활성·보관 스레드와 포럼 글, 원문 반응 및 작성자·봇 제외 댓글 수. from과 until은 한국 날짜 YYYY-MM-DD 양끝 포함, author는 작성자 ID 또는 이름",
+      inputSchema: postQuery,
+    },
+    (input) => result(() => listPosts(discord, input)),
+  );
+  server.registerTool(
+    "list_roles",
+    { description: "DaleStudy 서버 역할 이름과 ID 조회", inputSchema: z.strictObject({}) },
+    () => result(() => discord.roles()),
+  );
+  server.registerTool(
+    "list_members",
+    {
+      description:
+        "역할별 멤버 표시 이름과 ID 조회. role은 정확한 역할 이름 또는 ID, name은 선택 필터",
+      inputSchema: memberQuery,
+    },
+    (input) => result(() => listMembers(discord, input)),
   );
   server.registerTool(
     "read_messages",

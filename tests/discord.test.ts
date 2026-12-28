@@ -14,6 +14,9 @@ it("offers scoped MCP discovery, thread reads and drafts without exposing a live
     expect(tools.names).toEqual([
       "list_channels",
       "list_threads",
+      "list_posts",
+      "list_roles",
+      "list_members",
       "read_messages",
       "draft_message",
     ]);
@@ -567,4 +570,26 @@ it("recalls the last comparison after reopening a session and can switch targets
   );
   expect(unrelated.sources).toEqual([]);
   expect(unrelated.issue).toBeUndefined();
+});
+
+const forum = "1513687699729416232";
+it("uses role membership alongside forum activity without publishing or inventing source links", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const { ask, run } = planner(
+    { name: "list_members", arguments: { role: "코치" } },
+    { name: "list_posts", arguments: { channel: forum } },
+    "민지의 글 [1]에는 댓글이 두 개 있어요.",
+  );
+  const result = await ask("Discord 블로그 스터디에서 코치 역할 멤버가 올린 글과 반응을 알려 줘");
+  expect(result.sources).toEqual([
+    expect.objectContaining({
+      url: `https://discord.com/channels/${discordGuild}/100000000000000012/100000000000000012`,
+      simulated: true,
+    }),
+  ]);
+  expect(result.text).toContain("댓글");
+  expect(JSON.stringify(run.mock.calls.at(-1))).toContain("100000000000000902");
+  expect(result.issue).toBeUndefined();
+  expect(fetcher).not.toHaveBeenCalled();
 });
