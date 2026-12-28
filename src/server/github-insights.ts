@@ -81,11 +81,19 @@ async function listActivity(send: Send, q: z.infer<typeof activity>): Promise<In
   const matches = (n: number, author: User | null) =>
     (!q.number || n === q.number) &&
     (!q.author || author?.login.toLowerCase() === q.author.toLowerCase());
-  const entries = new Map<string, Insight["hits"][number] & { time: number }>();
-  const add = (path: string, label: string, time: string, author: User | null, text: string) => {
+  const entries = new Map<string, Insight["hits"][number] & { time: number; kind: string }>();
+  const add = (
+    kind: string,
+    path: string,
+    label: string,
+    time: string,
+    author: User | null,
+    text: string,
+  ) => {
     const url = `https://github.com/${root}/${path}`;
     const date = koreaTime(Date.parse(time)).slice(0, 10);
     entries.set(url, {
+      kind,
       time: Date.parse(time),
       source: { title: `${root} ${label} · ${date}`, url },
       text: `작성자 ${display(author)} · ${text.slice(0, 240)}`,
@@ -112,6 +120,7 @@ async function listActivity(send: Send, q: z.infer<typeof activity>): Promise<In
         const created = within(row.created_at);
         if (!created && !within(row.updated_at)) continue;
         add(
+          pr ? "PR" : "이슈",
           `${pr ? "pull" : "issues"}/${row.number}`,
           `${pr ? "PR" : "이슈"} #${row.number} ${created ? "생성" : "변경"}`,
           created ? row.created_at : row.updated_at,
@@ -141,6 +150,7 @@ async function listActivity(send: Send, q: z.infer<typeof activity>): Promise<In
           const n = Number(target.slice(prefix.length));
           if (!matches(n, row.user)) continue;
           add(
+            inline ? "리뷰 댓글" : "댓글",
             inline ? `pull/${n}#discussion_r${row.id}` : `issues/${n}#issuecomment-${row.id}`,
             `#${n} ${inline ? "리뷰 댓글" : "댓글"}`,
             row.created_at,
@@ -153,10 +163,42 @@ async function listActivity(send: Send, q: z.infer<typeof activity>): Promise<In
       }
     }
   }
-  const hits = [...entries.values()].sort((a, b) => b.time - a.time).slice(0, 20);
+  const sorted = [...entries.values()].sort((a, b) => b.time - a.time);
+  const kinds =
+    q.kind === "comment"
+      ? ["댓글", "리뷰 댓글"]
+      : q.kind === "pr"
+        ? ["PR"]
+        : q.kind === "issue"
+          ? ["이슈"]
+          : ["이슈", "PR", "댓글", "리뷰 댓글"];
+  const selected = new Set<(typeof sorted)[number]>();
+  const totals: string[] = [];
+  for (const kind of kinds) {
+    const rows = sorted.filter((row) => row.kind === kind);
+    if (rows.length) selected.add(rows[0]);
+    if (!skipped.includes(kind) && !(skipped.includes("이슈·PR") && ["이슈", "PR"].includes(kind)))
+      totals.push(`${kind} ${rows.length}건`);
+  }
+  for (const row of sorted) {
+    if (selected.size === 20) break;
+    selected.add(row);
+  }
+  const hits = sorted.filter((row) => selected.has(row));
   const range = [start, end - 1].map((t) => koreaTime(t).slice(0, 10)).join(" ~ ");
   return {
-    scope: `${root} 활동 · ${range} (한국 시간) · ${hits.length}건 표시${partial || entries.size > hits.length ? " · 일부만 조회" : ""}${skipped.length ? ` · 확인 불가 ${skipped.join(", ")}` : ""}`,
+    scope: [
+      `${root} 활동`,
+      q.author,
+      q.number && `#${q.number}`,
+      `${range} (한국 시간)`,
+      totals.join(", "),
+      partial && "일부만 조회",
+      entries.size > hits.length && `대표 원문 ${hits.length}건 표시`,
+      skipped.length && `확인 불가 ${skipped.join(", ")}`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
     hits,
   };
 }
@@ -217,7 +259,7 @@ async function reviews(send: Send, q: z.infer<typeof review>): Promise<Insight> 
 export const insightNames = ["project_items", "list_activity", "review_status"];
 export const insightCatalog = [
   "project_items {project,status?,assignee?,priority?,repo?,inactiveDays?} 조직 보드 번호 project는 정수. DaleUI 18, 운영 28. 단일 선택 값과 GitHub 아이디로 필터. inactiveDays는 원문 갱신이 없는 최소 일수.",
-  "list_activity {repo,from?,until?,kind?,number?,author?} 공개 이슈·PR 생성/갱신, 일반·리뷰 댓글 작성. 날짜 YYYY-MM-DD 한국 시간 양끝 포함, 기본 7일, kind는 all|issue|pr|comment.",
+  "list_activity {repo,from?,until?,kind?,number?,author?} 공개 이슈·PR 생성/갱신, 일반·리뷰 댓글 작성. 날짜 YYYY-MM-DD 한국 시간 양끝 포함, 기본 7일, kind는 all|issue|pr|comment. 여러 종류를 함께 묻는 경우 all 한 번만 사용하세요. 결과의 유형별 건수는 표시한 원문 외에도 확인한 모든 항목을 포함합니다.",
   "review_status {repo,number} PR 번호 하나의 과거 배정, 현재 요청과 실제 리뷰 제출자. number는 정수.",
 ].join("\n");
 export function githubInsights(access: Access) {

@@ -303,3 +303,33 @@ it("runs the trailing read-only tool after a model preamble instead of displayin
   expect(result.text).not.toContain("arguments");
   expect(result.text).toContain("Reviewer");
 });
+it("summarizes all observed types and keeps a source for each in a busy week", async () => {
+  const { call } = setup((path) => {
+    if (path.includes("/issues?"))
+      return Array.from({ length: 25 }, (_, index) => ({
+        number: index + 1,
+        title: "Issue",
+        user: person,
+        created_at: when,
+        updated_at: when,
+        pull_request: index === 24 ? {} : undefined,
+      }));
+    if (path.includes("/pulls/")) return [];
+    return [
+      {
+        id: 8,
+        user: person,
+        created_at: when,
+        body: "note",
+        issue_url: "https://api.github.com/repos/DaleStudy/agent/issues/1",
+      },
+    ];
+  });
+  const result = await call("list_activity", params);
+  expect(result.scope).toContain("이슈 24건");
+  expect(result.scope).toContain("PR 1건");
+  expect(result.scope).toContain("댓글 1건");
+  expect(result.hits).toHaveLength(20);
+  expect(result.hits.some((h) => h.source.url.endsWith("pull/25"))).toBe(true);
+  expect(result.hits.some((h) => h.source.url.includes("issuecomment"))).toBe(true);
+});
