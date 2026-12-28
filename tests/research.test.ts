@@ -241,6 +241,7 @@ it("finds an older issue and its discussion on a follow-up when anonymous catalo
   const repo = { ...catalog[0], default_branch: "main", name: "daleui" };
   const read = vi.fn(async (url: string) => {
     const request = new URL(url);
+    if (request.searchParams.get("q")?.includes("ArcUI")) return Response.json({ items: [] });
     if (
       request.pathname === "/search/issues" &&
       request.searchParams.get("q")?.includes("repo:DaleStudy/daleui is:issue") &&
@@ -263,7 +264,7 @@ it("finds an older issue and its discussion on a follow-up when anonymous catalo
   vi.stubGlobal("fetch", read);
   const run = vi
     .fn()
-    .mockResolvedValueOnce(completion('[{"repo":"daleui","search":["Base","UI"]}]', 8))
+    .mockResolvedValueOnce(completion('[{"repo":"daleui","search":["BaseUI","ArcUI"]}]', 8))
     .mockResolvedValueOnce(completion("비교 [1]", 3));
   const messages = [
     "달레 UI의 테크 스택을 알려줘.",

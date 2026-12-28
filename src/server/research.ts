@@ -134,12 +134,16 @@ async function collect(
         if (result.ok) issues.push(await result.json<Issue>());
       }
     } else if (searching) {
-      const query = new URLSearchParams({
-        q: `repo:${root} is:issue in:title,body,comments ${keywords.join(" ")}`,
-        per_page: "3",
-      });
-      const result = await github(`search/issues?${query}`);
-      if (result.ok) issues.push(...(await result.json<{ items: Issue[] }>()).items);
+      const searches = new Set([keywords.join(" "), ...keywords.slice(0, 2)]);
+      for (const text of searches) {
+        const query = new URLSearchParams({
+          q: `repo:${root} is:issue in:title,body,comments ${text}`,
+          per_page: "3",
+        });
+        const result = await github(`search/issues?${query}`);
+        if (result.ok) issues.push(...(await result.json<{ items: Issue[] }>()).items);
+        if (issues.length) break;
+      }
     } else {
       const result = await github(`${api}/issues?state=all&sort=updated&per_page=30`);
       if (result.ok) issues.push(...(await result.json<Issue[]>()));
