@@ -178,3 +178,7 @@ function denied() {
     headers: { "Cache-Control": "no-store", "Set-Cookie": cookie(oauth) },
   });
 }
+
+export function issueToken(request: Request, env: AuthEnv) {
+  return unseal(request, env, session);
+}

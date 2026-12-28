@@ -169,3 +169,62 @@ it("checks preview identity through the login Worker on each request", async () 
   expect((await api(request, preview)).status).toBe(401);
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it("approves just the current preview message once and ignores client changes", async () => {
+  const origin = "https://dalestudy-agent-pr-31.dalestudy.workers.dev";
+  const identity = vi.fn(async () => Response.json(user));
+  const preview: Bindings = {
+    ...bindings,
+    PREVIEW: "true",
+    LOGIN: { fetch: identity } as unknown as Fetcher,
+  };
+  const send = (path: string, body?: unknown) =>
+    api(
+      new Request(`${origin}/api/sessions${path}`, {
+        method: body ? "POST" : "GET",
+        headers: { origin },
+        body: JSON.stringify(body),
+      }),
+      preview,
+    );
+  const { id } = await (await send("", {})).json<Session>();
+  const read = async () => (await send(`/${id}`)).json<Detail>();
+  const approve = (message: string) =>
+    send(`/${id}/issue`, { message, action: "approve", repo: "other", body: "changed" });
+  const submit = async (title: string) => {
+    vi.mocked(research).mockResolvedValueOnce({
+      text: "검토",
+      neurons: 10,
+      sources: [],
+      issue: {
+        state: "ready",
+        title,
+        body: "원문",
+        marker: crypto.randomUUID(),
+        repo: "coffee",
+        board: true,
+        draftOnly: false,
+        request: title,
+      },
+    });
+    const job = crypto.randomUUID();
+    await send(`/${id}/ask`, { id: job, text: title });
+    await vi.waitFor(async () => expect((await read()).session.status).toBe("waiting"));
+    return `${job}-reply`;
+  };
+  const old = await submit("안내");
+  const latest = await submit("모바일");
+  expect((await approve(old)).status).toBe(409);
+  expect((await approve(latest)).status).toBe(202);
+  expect((await approve(latest)).status).toBe(409);
+  expect((await read()).messages.at(-1)?.issue).toMatchObject({
+    state: "published",
+    repo: "coffee",
+    title: "모바일",
+    body: "원문",
+    simulated: true,
+  });
+  const cancelled = await submit("취소");
+  expect((await send(`/${id}/issue`, { message: cancelled, action: "cancel" })).status).toBe(202);
+  expect((await approve(cancelled)).status).toBe(409);
+});

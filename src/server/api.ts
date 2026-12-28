@@ -1,5 +1,7 @@
 import { getAgentByName } from "agents";
-import { type AuthEnv, authenticate, authRoute } from "./auth";
+import type { IssueProposal } from "../protocol";
+import { type AuthEnv, authenticate, authRoute, issueToken } from "./auth";
+import { publish } from "./issue-publish";
 import type { ResearchSession } from "./session";
 import { Store } from "./store";
 
@@ -43,7 +45,7 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
     const [sessions, usage] = await Promise.all([store.list(owner), store.usage(owner)]);
     return json({ login: user.login, sessions, ...usage, preview: env.PREVIEW === "true" });
   }
-  const match = pathname.match(/^\/api\/sessions\/([a-f0-9-]{36})(?:\/(ask|stop|events))?$/);
+  const match = pathname.match(/^\/api\/sessions\/([a-f0-9-]{36})(?:\/(ask|stop|events|issue))?$/);
   if (!match) return notFound();
   const [, id, action] = match;
   const session = await store.owned(owner, id);
@@ -55,7 +57,7 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
       session,
       messages,
       steps,
-      error: session.status === "failed" ? "저장소 조사에 실패했어요. 다시 질문해 주세요." : null,
+      error: session.status === "failed" ? "작업에 실패했어요. 다시 질문해 주세요." : null,
     });
   }
   if (request.method === "GET" && action === "events" && socket) {
@@ -64,7 +66,50 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
     );
   }
   if (!post) return notFound();
-  if (action === "stop") await agent.stop();
+  if (action === "issue") {
+    const decision = await request
+      .json<{ message?: unknown; action?: unknown }>()
+      .catch(() => null);
+    const current = await store.latest(id);
+    const issue = current?.issue;
+    const conflict = () => error(409, "최신 작업 상태를 확인한 뒤 다시 시도해 주세요.");
+    if (!current || !issue || decision?.message !== `${current.id}-reply`) return conflict();
+    const change = (next: IssueProposal) => store.transition(id, current.id, issue, next);
+    const choice = decision.action;
+    if (choice === "cancel") {
+      if (
+        !["choose", "draft", "duplicate", "missing", "ready", "retry"].includes(issue.state) ||
+        !(await change({ ...issue, state: "cancelled", problem: undefined }))
+      )
+        return conflict();
+      await agent.issueChanged(current.id, "이슈 작성 취소");
+    } else {
+      const allowed =
+        (choice === "approve" && issue.state === "ready") ||
+        (choice === "retry" && (issue.state === "retry" || issue.state === "board")) ||
+        (choice === "check" &&
+          (issue.state === "uncertain" ||
+            (issue.state === "publishing" && Date.now() - current.updated > 120000)));
+      if (!allowed || issue.draftOnly || !issue.title || !issue.body || !issue.marker)
+        return conflict();
+      const token = env.PREVIEW === "true" ? null : await issueToken(request, env);
+      if (!token && env.PREVIEW !== "true") return error(401, "로그인이 필요합니다.");
+      const claimed: IssueProposal = { ...issue, state: "publishing", problem: undefined };
+      if (!(await change(claimed))) return conflict();
+      const result: IssueProposal = token
+        ? await publish(issue, { ...user, token })
+        : { ...issue, state: "published", simulated: true };
+      if (!(await store.transition(id, current.id, claimed, result))) return conflict();
+      await agent.issueChanged(
+        current.id,
+        result.simulated
+          ? "모의 등록 완료"
+          : result.state === "published"
+            ? "이슈 등록 완료"
+            : "등록 결과 확인 필요",
+      );
+    }
+  } else if (action === "stop") await agent.stop();
   else if (action === "ask") {
     const body = await request.json<{ id?: unknown; text?: unknown }>().catch(() => null);
     if (

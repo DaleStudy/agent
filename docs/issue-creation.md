@@ -23,7 +23,7 @@
 
 Agent에서 생성한 이슈는 기본적으로 [커뮤니티 운영 보드 #28](https://github.com/orgs/DaleStudy/projects/28)에 추가하고 상태를 `Backlog`로 설정한다.
 
-DaleUI처럼 [전용 보드](../GLOSSARY.md)가 있는 프로젝트의 저장소는 이 자동 등록에서 제외한다. 이 규칙은 해당 저장소의 이슈 양식 유무와 관계없이 적용한다.
+[전용 보드](../GLOSSARY.md)를 사용하는 `daleui`, `daleui.com`, `ai-study`, `leetcode-study`는 이 자동 등록에서 제외한다. 이 규칙은 해당 저장소의 이슈 양식 유무와 관계없이 적용한다.
 
 ## 기존 이슈 관리
 

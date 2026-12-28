@@ -46,3 +46,43 @@ it("offers a fresh attempt when a previous job failed", () => {
   expect(html).toContain("다시 시도");
   expect(html).not.toContain("disabled=");
 });
+
+it("only offers approval on the latest final version and exposes the previous text", () => {
+  const issue = {
+    state: "ready",
+    request: "이슈 등록",
+    draftOnly: false,
+    board: true,
+    title: "신청 안내",
+    body: "신청 경로",
+    repo: "coffee",
+    marker: "id",
+  } as const;
+  const html = renderToStaticMarkup(
+    createElement(Conversation, {
+      detail: {
+        session: { id: "id", title: "신청", status: "waiting", updatedAt: 1 },
+        steps: [],
+        error: null,
+        messages: [
+          { id: "1", role: "assistant", text: "초안", sources: [], issue },
+          {
+            id: "2",
+            role: "assistant",
+            text: "최종안",
+            sources: [],
+            issue: { ...issue, body: "모바일 경로" },
+          },
+        ],
+      },
+      onDecision: () => {},
+      onContinue: () => {},
+      onRevise: () => {},
+    }),
+  );
+  expect(html.match(/승인하고 등록/g)).toHaveLength(1);
+  expect(html).toContain("수정 전후 비교");
+  expect(html).toContain("모바일 경로");
+  expect(html).toContain("DaleStudy/coffee");
+  expect(html).toContain("Backlog");
+});
