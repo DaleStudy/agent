@@ -195,7 +195,9 @@ export async function discordChat(
   } catch (error) {
     if (!(error instanceof DiscordDenied)) throw error;
     return {
-      text: "Discord 대상이나 도구 입력을 확인할 수 없어요. 허용된 채널 이름이나 공개 스레드 링크로 다시 요청해 주세요.",
+      text:
+        error.message ||
+        "Discord 대상이나 도구 입력을 확인할 수 없어요. 허용된 채널 이름이나 공개 스레드 링크로 다시 요청해 주세요.",
       sources: [],
     };
   }

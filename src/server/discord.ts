@@ -14,6 +14,9 @@ const channel = z.object({
   permission_overwrites: z.array(z.object({ id, deny: z.string(), allow: z.string() })).optional(),
 });
 type Channel = z.infer<typeof channel>;
+const channels = z
+  .array(channel.optional().catch(undefined))
+  .transform((rows) => rows.filter((room) => room !== undefined));
 export const message = z.object({
   id,
   channel_id: id,
@@ -61,13 +64,23 @@ class Discord {
     if (this.access.preview || !this.access.token) throw new DiscordDenied();
     const response = await fetch(`https://discord.com/api/v10${path}`, {
       method: body ? "POST" : "GET",
-      headers: { Authorization: `Bot ${this.access.token}`, "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bot ${this.access.token.trim()}`,
+        "Content-Type": "application/json",
+        "User-Agent": "DiscordBot (https://github.com/DaleStudy/agent, 1.0)",
+      },
       body: body ? JSON.stringify(body) : undefined,
       redirect: "error",
       cache: "no-store",
       signal: AbortSignal.any([this.signal, AbortSignal.timeout(10000)]),
     });
     if (!response.ok) {
+      if (response.status === 401)
+        throw new DiscordDenied("Discord 봇 인증에 실패했어요. 운영 연결 설정을 확인해 주세요.");
+      if (response.status === 403)
+        throw new DiscordDenied("Discord 봇에 이 자료를 조회하거나 게시할 권한이 없어요.");
+      if (response.status === 429)
+        throw new DiscordDenied("Discord 요청 한도에 도달했어요. 잠시 후 다시 시도해 주세요.");
       if (response.status >= 400 && response.status < 500) throw new DiscordDenied();
       throw new Error("Discord 응답을 확인할 수 없어요.");
     }
@@ -81,12 +94,16 @@ class Discord {
       this.request(`/guilds/${discordGuild}/roles`),
     ]);
     const everyone = z
-      .array(z.object({ id, permissions: z.string() }))
+      .array(
+        z
+          .object({ id, permissions: z.string().regex(/^\d+$/) })
+          .optional()
+          .catch(undefined),
+      )
       .parse(roles)
-      .find((r) => r.id === discordGuild);
-    if (!everyone) throw new DiscordDenied();
-    this.channels = channel
-      .array()
+      .find((r) => r?.id === discordGuild);
+    if (!everyone) throw new DiscordDenied("서버 기본 역할의 권한을 확인할 수 없어요.");
+    this.channels = channels
       .parse(data)
       .filter(
         (c) =>
@@ -105,7 +122,7 @@ class Discord {
         ? [{ id: thread, type: 11, name: "버튼 접근성", parent_id: sample }]
         : [];
     const { threads } = z
-      .object({ threads: channel.array() })
+      .object({ threads: channels })
       .parse(
         await this.request(
           archived
@@ -191,14 +208,29 @@ export async function withDiscord<T>(
   const discord = new Discord(access, signal);
   const server = new McpServer({ name: "dalestudy-discord", version: "1.0.0" });
   const client = new Client({ name: "dalestudy-agent", version: "1.0.0" });
-  const result = (data: unknown) => ({
-    content: [{ type: "text" as const, text: JSON.stringify(data) }],
-  });
+  async function result(read: () => Promise<unknown>) {
+    try {
+      return { content: [{ type: "text" as const, text: JSON.stringify(await read()) }] };
+    } catch (error) {
+      signal.throwIfAborted();
+      const text =
+        error instanceof DiscordDenied
+          ? error.message
+          : error instanceof z.ZodError
+            ? "Discord 응답 형식을 확인할 수 없어요."
+            : "Discord에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.";
+      return {
+        isError: true,
+        content: [{ type: "text" as const, text }],
+        structuredContent: { reason: text },
+      };
+    }
+  }
   const brief = ({ id, name, type, parent_id }: Channel) => ({ id, name, type, parent_id });
   server.registerTool(
     "list_channels",
     { description: "허용된 Discord 채널 목록", inputSchema: z.strictObject({}) },
-    async () => result((await discord.list()).map(brief)),
+    () => result(async () => (await discord.list()).map(brief)),
   );
   server.registerTool(
     "list_threads",
@@ -206,7 +238,8 @@ export async function withDiscord<T>(
       description: "공개 스레드와 포럼 글. 보관된 글은 channel과 archived=true로 조회",
       inputSchema: z.strictObject({ channel: id.optional(), archived: z.boolean().optional() }),
     },
-    async ({ channel, archived }) => result((await discord.threads(channel, archived)).map(brief)),
+    ({ channel, archived }) =>
+      result(async () => (await discord.threads(channel, archived)).map(brief)),
   );
   server.registerTool(
     "read_messages",
@@ -220,8 +253,8 @@ export async function withDiscord<T>(
         limit: z.number().int().min(1).max(30).optional(),
       }),
     },
-    async ({ channel, anchor, query, limit }) =>
-      result(await discord.messages(channel, limit ?? 15, anchor, query)),
+    ({ channel, anchor, query, limit }) =>
+      result(() => discord.messages(channel, limit ?? 15, anchor, query)),
   );
   server.registerTool(
     "draft_message",
@@ -233,8 +266,8 @@ export async function withDiscord<T>(
         body: z.string().trim().min(1).max(2000),
       }),
     },
-    async ({ channel, reply, body }) =>
-      result({ destination: await discord.destination(channel, reply), body }),
+    ({ channel, reply, body }) =>
+      result(async () => ({ destination: await discord.destination(channel, reply), body })),
   );
   const [a, b] = InMemoryTransport.createLinkedPair();
   try {
@@ -251,7 +284,12 @@ export async function withDiscord<T>(
         if (!names.includes(name)) throw new DiscordDenied();
         const response = await client.callTool({ name, arguments: args });
         const block = response.content[0];
-        if (response.isError || block?.type !== "text") throw new DiscordDenied();
+        if (response.isError || block?.type !== "text") {
+          signal.throwIfAborted();
+          const reason = z.object({ reason: z.string() }).safeParse(response.structuredContent)
+            .data?.reason;
+          throw new DiscordDenied(reason);
+        }
         return block.text;
       },
     });
