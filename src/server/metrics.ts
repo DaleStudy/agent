@@ -16,6 +16,10 @@ export function metrics(): Metrics {
 }
 export function classify(stats: Metrics, issue?: IssueProposal) {
   if (!issue) return;
+  if (issue.batch) {
+    stats.kind = "일괄 변경";
+    return;
+  }
   if (issue.discord) {
     stats.kind = "Discord 게시";
     return;

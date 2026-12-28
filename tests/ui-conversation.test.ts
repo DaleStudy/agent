@@ -236,3 +236,64 @@ it("renders safe inline citations and keeps the final failure with its own steps
   expect(html).toContain("작업 내역 · 2단계");
   expect(html.indexOf("이전 작업")).toBeLessThan(html.indexOf("후속 요청"));
 });
+
+it("shows restored per-step results, approver and read-only reconciliation before retry", () => {
+  const html = renderToStaticMarkup(
+    createElement(Conversation, {
+      onDecision: () => {},
+      detail: {
+        session: { id: "a", title: "가입", status: "completed", updatedAt: 0 },
+        messages: [
+          {
+            id: "x",
+            role: "assistant",
+            text: "",
+            sources: [],
+            issue: {
+              state: "retry",
+              repo: "",
+              request: "초대",
+              board: false,
+              draftOnly: false,
+              batch: [
+                {
+                  channel: "100000000000000019",
+                  message: "100000000000000019",
+                  account: {
+                    login: "octo",
+                    githubId: 1,
+                    teamId: 2,
+                    team: "leetcode09",
+                    roleId: "1560966412778872902",
+                    discordId: "100000000000000900",
+                    eligible: true,
+                    member: "pending",
+                    hasRole: false,
+                    roleName: "leetcode09",
+                  },
+                  steps: [
+                    { kind: "invite", state: "done", by: "dale" },
+                    { kind: "role", state: "unknown", by: "dale" },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+        steps: [],
+        error: null,
+      },
+    }),
+  );
+  for (const label of [
+    "octo",
+    "@dale",
+    "초대 대기",
+    "팀 초대",
+    "역할 부여",
+    "결과 미확인",
+    "원격 상태 확인",
+  ])
+    expect(html).toContain(label);
+  expect(html).not.toContain("승인하고 실행");
+});

@@ -477,3 +477,75 @@ it.each([
     }
   },
 );
+
+it("persists a selected preview batch and accepts only the latest owner's final approval once", async () => {
+  const preview = {
+    ...bindings,
+    PREVIEW: "true",
+    LOGIN: { fetch: async () => Response.json({ id: "42", login: "dale" }) },
+  } as unknown as Bindings;
+  const origin = "https://dalestudy-agent-pr-64.dalestudy.workers.dev";
+  const send = (path: string, body?: unknown) =>
+    api(
+      new Request(`${origin}/api/sessions${path}`, {
+        method: body ? "POST" : "GET",
+        headers: { origin },
+        body: body ? JSON.stringify(body) : undefined,
+      }),
+      preview,
+    );
+  const { id } = await (await send("", {})).json<Session>();
+  const channel = "100000000000000019";
+  const { fixture } = await import("../src/server/access-remote");
+  const revision = crypto.randomUUID(),
+    job = crypto.randomUUID();
+  vi.mocked(research).mockResolvedValueOnce({
+    text: "검토",
+    neurons: 0,
+    sources: [],
+    issue: {
+      request: "초대",
+      revision,
+      state: "draft",
+      board: false,
+      draftOnly: false,
+      repo: "",
+      simulated: true,
+      batch: [
+        {
+          channel,
+          message: channel,
+          account: fixture(channel),
+          steps: [
+            { kind: "invite", state: "available" },
+            { kind: "role", state: "available" },
+          ],
+        },
+      ],
+    },
+  });
+  expect((await send(`/${id}/ask`, { id: job, text: "초대" })).status).toBe(202);
+  const read = async () => (await (await send(`/${id}`)).json<Detail>()).messages.at(-1)?.issue;
+  await vi.waitFor(async () => expect((await read())?.state).toBe("draft"));
+  const decision = {
+    revision,
+    message: `${job}-reply`,
+    action: "review",
+    choices: [{ message: channel, operations: ["invite"], confirmed: true }],
+  };
+  const path = `/${id}/issue`;
+  expect((await send(path, decision)).status).toBe(202);
+  const approve = {
+    revision: (await read())?.revision,
+    message: decision.message,
+    action: "approve",
+  };
+  expect((await send(path, { ...approve, revision })).status).toBe(409);
+  expect(
+    (await Promise.all([send(path, approve), send(path, approve)])).map((r) => r.status).sort(),
+  ).toEqual([202, 409]);
+  expect((await read())?.batch?.[0].steps).toMatchObject([
+    { state: "done", by: "dale" },
+    { state: "excluded" },
+  ]);
+});

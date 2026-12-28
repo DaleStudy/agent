@@ -4,7 +4,7 @@ import type { Discord } from "./discord";
 import { id } from "./discord-data";
 import { graphClient, type Send } from "./github-user";
 
-const team = "leetcode09";
+export const team = "leetcode09";
 const forum = "1350901983854198918";
 const sample = "100000000000000019";
 const minimum = 5;
@@ -46,7 +46,7 @@ export function eligibilityRequest(text: string) {
   );
 }
 
-async function applicant(discord: Reader, thread: string) {
+export async function applicant(discord: Reader, thread: string) {
   const room = await discord.resolve(thread);
   if (room.id !== thread || room.type !== 11 || room.parent_id !== forum || !room.owner_id) return;
   const message = starter.parse(await discord.request(`/channels/${thread}/messages/${thread}`));
@@ -63,9 +63,9 @@ async function applicant(discord: Reader, thread: string) {
       return;
     names.add(match[1].toLowerCase());
   }
-  if (names.size === 1) return [...names][0];
+  if (names.size === 1) return { login: [...names][0], discordId: room.owner_id };
 }
-async function qualifies(send: Send, login: string, since: number) {
+export async function qualifies(send: Send, login: string, since: number) {
   const read = graphClient(send);
   let cursor: string | null = null;
   let total = 0;
@@ -162,7 +162,7 @@ export async function checkEligibility(
       sources: [],
     };
   if (!login) return invalid;
-  const result = await status(send, login, checkSponsorship).catch(() => undefined);
+  const result = await status(send, login.login, checkSponsorship).catch(() => undefined);
   return {
     text: `${team} · ${result ?? "조회 실패. GitHub 계정과 팀·후원 조회 권한을 확인해 주세요."} [1]`,
     sources,
