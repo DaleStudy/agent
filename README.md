@@ -22,6 +22,16 @@
 2. **최종안 확인**을 누르면 변경 전후 내용과 게시할 댓글을 확인할 수 있다. **수정 요청**으로 돌아가면 이전 승인은 사용할 수 없다. **승인**을 눌러야 선택한 내용이 반영된다. 미리보기는 모의 실행만 한다.
 3. 결과는 이슈별로 표시한다. 승인 후 작업을 시작하기 전에 원문과 상태를 다시 확인하고 변경된 이슈는 보류한다. 일부 작업이 실패하면 **미완료 항목만 다시 시도**를 선택한다. 이미 처리한 이슈와 게시한 댓글은 건너뛴다. 응답이 유실되면 GitHub의 상태나 최근 댓글에서 결과를 확인하며, 반영 여부가 불확실한 쓰기는 반복하지 않는다. 남은 작업을 취소해도 이미 완료한 작업은 유지된다.
 
+## PR 준비하기
+
+“DaleStudy/skills의 README.md에 새 설치 예시를 추가하는 PR을 만들어 줘”처럼 저장소와 변경 내용을 지정한다. 이슈 등록 직후에는 “이 이슈를 해결하는 PR도 만들어 줘”라고 이어갈 수 있다.
+
+- 공개 저장소의 기본 브랜치 커밋을 고정하고 해당 작업 전용 Sandbox에서 저장소 규칙과 파일을 읽는다. 모델은 텍스트 파일을 추가하거나 정확히 한 곳에 일치하는 문자열을 바꿀 수 있다. GitHub 토큰은 Worker에서만 사용한다.
+- 변경 내역을 고정한 뒤 공백 오류를 검사하고 지원하는 프로젝트의 테스트를 실행한다. package.json의 test 스크립트는 npm 또는 Bun으로 실행하고 Python은 unittest를 사용한다. 실행할 테스트가 없으면 검사 결과에 표시한다. 실패하면 새 컨테이너에서 한 번 수정을 시도하고 해결되지 않은 오류도 보여 준다.
+- 변경이 10파일 또는 500줄을 초과하면 먼저 **계속 검토**를 누른다. 브랜치, 코드 변경, 검사 결과, PR 제목과 본문을 검토하고 별도로 승인해야 푸시와 일반 PR 생성이 진행된다. 실제 반영에는 GitHub App과 요청자 모두 Contents와 Pull requests 쓰기 권한이 필요하다.
+- **수정 요청**으로 변경 내용을 알려 주면 기준 커밋과 R2에 저장한 파일로 복원해 다시 검토한다. R2에는 세션별로 파일과 변경 내역을 저장하고 세션에 커밋과 저장 키를 기록한다. 변경 내역은 200KB, 변경한 파일 내용 합계는 1MB까지 지원한다.
+- 같은 세션에서 만든 PR에 리뷰 반영을 요청하면 리뷰와 댓글을 읽고 마지막 푸시 이후의 변경을 보여 준다. 새 승인 후 기존 브랜치에만 푸시한다. 브랜치가 달라졌거나 PR이 닫혔으면 중단한다. 취소해도 이전 PR은 남는다. 미리보기는 실제 PR이 없으므로 리뷰 내용을 대화에 직접 입력한다.
+
 ## 로컬에서 실행하기
 
 Bun으로 의존성을 설치하고 로컬 D1에 스키마를 적용한다.
@@ -43,6 +53,7 @@ bun run build
 bun run typecheck
 bun run lint
 bun run test
+python3 -m unittest discover -s tests -p "*_test.py"
 bunx wrangler deploy --dry-run
 ```
 
@@ -52,9 +63,9 @@ bunx wrangler deploy --dry-run
 
 [PR 워크플로](.github/workflows/pr.yml)가 빌드, 타입 검사, 린트와 테스트를 실행한다. 같은 저장소에서 사용자가 `main`으로 보낸 PR은 검사 통과 후 `preview` 환경에 배포한다. 포크와 봇이 연 PR에서는 배포를 건너뛴다.
 
-각 PR에는 별도의 Worker, D1, 세션을 할당한다. 배포 주소는 `https://dalestudy-agent-pr-<번호>.dalestudy.workers.dev`다. 미리보기에서도 GitHub 공개 자료와 Workers AI를 실제로 사용하며 사용량 집계는 D1별로 분리된다. 이슈 승인 시 GitHub에 쓰기 요청을 보내지 않고 `simulated: true`를 반환한다. PR을 닫아도 Worker와 D1은 자동 삭제되지 않는다.
+각 PR에는 별도의 Worker, D1, R2 버킷, 세션과 Sandbox를 할당한다. 배포 주소는 `https://dalestudy-agent-pr-<번호>.dalestudy.workers.dev`다. 미리보기에서도 GitHub 공개 자료와 Workers AI를 실제로 사용하며 사용량 집계는 D1별로 분리된다. 이슈와 PR 승인 시 GitHub에 쓰기 요청을 보내지 않고 `simulated: true`를 반환한다. PR을 닫아도 배포 리소스는 자동 삭제되지 않는다. Sandbox 컨테이너는 작업 직후 종료한다.
 
-자동 배포에는 저장소 변수 `WORKERS_SUBDOMAIN=dalestudy`와 조직의 Actions 시크릿 `CLOUDFLARE_API_TOKEN` 접근 권한이 필요하다. 로컬에서는 Wrangler에 로그인하고 jq를 설치한 뒤 검토한 커밋에서 `bun run preview <PR 번호>`를 실행한다.
+Sandbox를 포함한 배포에는 Docker Buildx와 Cloudflare Containers, R2 접근 권한이 필요하다. 자동 배포에는 저장소 변수 `WORKERS_SUBDOMAIN=dalestudy`와 조직의 Actions 시크릿 `CLOUDFLARE_API_TOKEN` 접근 권한이 필요하다. 로컬에서는 Wrangler에 로그인하고 jq를 설치한 뒤 검토한 커밋에서 `bun run preview <PR 번호>`를 실행한다.
 
 #### 미리보기 로그인
 

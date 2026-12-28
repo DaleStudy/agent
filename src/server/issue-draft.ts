@@ -22,6 +22,7 @@ export function draftRequest(question: string) {
 export function activeIssue(messages: Message[]) {
   const last = messages.slice(0, -1).findLast((m) => m.role === "assistant")?.issue;
   return last &&
+    !last.pull &&
     !last.changes &&
     ["choose", "duplicate", "missing", "draft", "ready"].includes(last.state)
     ? last

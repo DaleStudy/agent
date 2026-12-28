@@ -12,11 +12,15 @@ name="dalestudy-agent-pr-$pr"
 if ! bunx wrangler d1 info "$name" --json >/dev/null; then
   bunx wrangler d1 create "$name" --update-config=false
 fi
+if ! bunx wrangler r2 bucket info "$name" >/dev/null; then
+  bunx wrangler r2 bucket create "$name"
+fi
 id=$(bunx wrangler d1 info "$name" --json | jq -er '.uuid')
 config="./wrangler.preview.$$.json"
 set -C
 jq --arg name "$name" --arg id "$id" '
   .name=$name | .workers_dev=true | .preview_urls=false | .vars={PREVIEW:"true"} |
+  .r2_buckets=[{binding:"PATCHES",bucket_name:$name}] |
   .services=[{binding:"LOGIN",service:"dalestudy-agent-login",entrypoint:"PreviewLogin"}] |
   .d1_databases=[{binding:"DB", database_id:$id, database_name:$name, migrations_dir:"drizzle"}]
 ' wrangler.jsonc > "$config"
@@ -26,6 +30,7 @@ bunx wrangler d1 migrations apply DB --config "$config" --remote
 env -u CLOUDFLARE_API_TOKEN PREVIEW_CONFIG="$config" bun run build
 jq -e --arg name "$name" --arg id "$id" '
   .name==$name and .vars.PREVIEW=="true" and
+  .r2_buckets[0].bucket_name==$name and .containers[0].class_name=="Sandbox" and
   (.d1_databases | length)==1 and .d1_databases[0].database_id==$id and
   .services[0].service=="dalestudy-agent-login" and .services[0].entrypoint=="PreviewLogin"
 ' dist/server/wrangler.json >/dev/null

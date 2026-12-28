@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "dalestudy-agent",
   "main": "src/server.ts",
-  "compatibility_date": "2026-08-01",
+  "compatibility_date": "2026-12-01",
   "compatibility_flags": [
     "nodejs_compat"
   ],
@@ -21,6 +21,10 @@
       {
         "name": "SESSIONS",
         "class_name": "ResearchSession"
+      },
+      {
+        "name": "SANDBOX",
+        "class_name": "Sandbox"
       }
     ]
   },
@@ -30,6 +34,29 @@
       "new_sqlite_classes": [
         "ResearchSession"
       ]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "Sandbox"
+      ]
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "PATCHES",
+      "bucket_name": "agent-local-patches"
+    }
+  ],
+  "containers": [
+    {
+      "class_name": "Sandbox",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "sandbox": {
+          "dockerfile": "./Dockerfile"
+        }
+      }
     }
   ]
 }

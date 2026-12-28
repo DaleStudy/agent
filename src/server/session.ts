@@ -1,9 +1,16 @@
 import { Agent, type FiberRecoveryContext } from "agents";
 import { MAX_NEURONS } from "../protocol";
 import { research } from "./research";
+import type { Sandbox } from "./sandbox";
 import { Store } from "./store";
 
-export class ResearchSession extends Agent<{ DB: D1Database; AI: Ai; PREVIEW?: "true" }> {
+export class ResearchSession extends Agent<{
+  DB: D1Database;
+  AI: Ai;
+  SANDBOX: DurableObjectNamespace<Sandbox>;
+  PATCHES: R2Bucket;
+  PREVIEW?: "true";
+}> {
   private active?: AbortController;
   private get store() {
     return new Store(this.env.DB);
@@ -17,6 +24,8 @@ export class ResearchSession extends Agent<{ DB: D1Database; AI: Ai; PREVIEW?: "
   onStart() {
     this
       .sql`create table if not exists steps(seq integer primary key, job text not null, label text not null)`;
+    this
+      .sql`create table if not exists patches(job text primary key, sha text not null, patch text not null, elapsed integer not null)`;
   }
   private record(job: string, label: string) {
     this.sql`insert into steps(job,label) values (${job},${label})`;
@@ -51,6 +60,15 @@ export class ResearchSession extends Agent<{ DB: D1Database; AI: Ai; PREVIEW?: "
               neurons = usage;
             },
             this.env.PREVIEW === "true",
+            {
+              session: this.name,
+              bucket: this.env.PATCHES,
+              open: () => this.env.SANDBOX.getByName(`${this.name}/${id}/${crypto.randomUUID()}`),
+              record: (sha, patch, elapsed) => {
+                this
+                  .sql`insert into patches(job,sha,patch,elapsed) values (${id},${sha},${patch},${elapsed})`;
+              },
+            },
           );
           combined.throwIfAborted();
           await this.store.finish(this.name, id, "completed", answer);

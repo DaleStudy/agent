@@ -18,6 +18,7 @@ jobs:
       - run: bun run typecheck
       - run: bun run lint
       - run: bun run test
+      - run: python3 -m unittest discover -s tests -p "*_test.py"
   preview:
     needs: check
     if: >-

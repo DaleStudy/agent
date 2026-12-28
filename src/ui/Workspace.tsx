@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Choice, Detail, IssueAction, Session, Status } from "../protocol";
 import { ChangeReview } from "./ChangeReview";
 import { IssueCard, type ReviewActions } from "./IssueCard";
+import { PullCard } from "./PullCard";
 import {
   createAsk,
   quotaMessage,
@@ -119,7 +120,14 @@ export function Conversation({
                 ))}
               </section>
             )}
-            {message.issue?.changes ? (
+            {message.issue?.pull ? (
+              <PullCard
+                issue={message.issue}
+                current={message === latest}
+                previous={message === latest ? previous : undefined}
+                {...review}
+              />
+            ) : message.issue?.changes ? (
               <ChangeReview
                 key={message.issue.revision}
                 current={message === latest}
@@ -132,7 +140,9 @@ export function Conversation({
                   issue={message.issue}
                   current={message === latest}
                   previous={
-                    previous && ["ready", "draft"].includes(previous.state) ? previous : undefined
+                    previous && !previous.pull && ["ready", "draft"].includes(previous.state)
+                      ? previous
+                      : undefined
                   }
                   {...review}
                 />
@@ -434,7 +444,7 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
               <VStack gap="16">
                 <Mark />
                 <h2>무엇이 궁금하세요?</h2>
-                <p>공개 저장소를 조사하고 이슈를 작성하거나 정리할 수 있어요.</p>
+                <p>공개 저장소를 조사하고 이슈를 정리하거나 PR을 준비할 수 있어요.</p>
                 <Button
                   variant="outline"
                   onClick={() => {

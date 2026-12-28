@@ -11,3 +11,4 @@ export default {
       : start.fetch(request);
   },
 } satisfies ExportedHandler<Bindings>;
+export { Sandbox } from "./server/sandbox";
