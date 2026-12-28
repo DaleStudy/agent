@@ -42,6 +42,13 @@ function refersToResults(text: string, previous?: Message) {
 export function discordRequest(messages: Message[]) {
   const last = messages.at(-1)?.text ?? "";
   if (/discord\.com\/channels\/|^\s*\/discord\b/i.test(last)) return true;
+  if (/(?:저장소|github|깃허브).*(?:연동 코드|구현 코드|소스 코드)/i.test(last)) return false;
+  if (
+    /(?:채팅|채널|포럼|스레드)(?:에서|에\s*(?:나온|올라온|남긴)|의\s*(?:최근|대화|메시지))/.test(
+      last,
+    )
+  )
+    return true;
   if (/디스코드|\bdiscord\b/i.test(last)) {
     return (
       /채널|대화|메시지|스레드|답글|공지|channel|thread|message/i.test(last) ||

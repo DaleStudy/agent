@@ -220,6 +220,12 @@ it("pins a reply to the supplied link and keeps a Discord issue request in GitHu
     discord: { channel, reply: "100000000000000101" },
   });
   expect(
+    discordRequest([{ ...history[0], text: "GitHub에서 Discord 채널 연동 코드를 찾아 줘" }]),
+  ).toBe(false);
+  expect(discordRequest([{ ...history[0], text: "포럼에 올라온 질문을 이슈와 비교해 줘" }])).toBe(
+    true,
+  );
+  expect(
     discordRequest([{ ...history[0], text: "DaleStudy/agent에 Discord 연동 이슈 만들어 줘" }]),
   ).toBe(false);
   expect(
@@ -419,7 +425,7 @@ function planner(...results: unknown[]) {
 const messagesTool = { name: "read_messages", arguments: { channel, limit: 1 } };
 it("selects tools for implicit conversation requests and asks when the target is unclear", async () => {
   const { ask } = planner({ intent: "tools" }, messagesTool, "포커스를 확인해 주세요 [1]");
-  const result = await ask("디자인시스템 채팅에서 나온 문제를 찾아줘");
+  const result = await ask("디자인시스템 참여자들이 최근에 어떤 문제를 논의했어?");
   expect(result.sources[0].url).toContain("discord.com/channels");
   expect(result.text).toContain("포커스");
   const question = await planner({ intent: "clarify", question: "어떤 채널을 확인할까요?" }).ask(
@@ -438,12 +444,7 @@ it("combines observed messages with scoped GitHub searches in a single read-only
     }),
   );
   vi.stubGlobal("fetch", fetcher);
-  const { run, ask } = planner(
-    { intent: "tools" },
-    messagesTool,
-    searchTool,
-    "포커스 문제 [1]는 이미 보고됐어요 [2].",
-  );
+  const { run, ask } = planner(messagesTool, searchTool, "포커스 문제 [1]는 이미 보고됐어요 [2].");
   const result = await ask("디자인시스템 채팅에서 나온 문제를 daleui 이슈와 대조해 줘");
   expect(result.text).toContain("이미 보고");
   expect(result.issue).toBeUndefined();
@@ -459,7 +460,7 @@ it("combines observed messages with scoped GitHub searches in a single read-only
   expect(init.method).toBe("GET");
   expect(JSON.stringify(run.mock.calls.at(-1))).toContain("Restore focus");
   expect(JSON.stringify(run.mock.calls.at(-1))).toContain("DaleStudy/daleui#7");
-  expect(result.neurons).toBe(16);
+  expect(result.neurons).toBe(12);
 });
 
 it.each([
