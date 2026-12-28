@@ -458,6 +458,7 @@ it("combines observed messages with scoped GitHub searches in a single read-only
   );
   expect(init.method).toBe("GET");
   expect(JSON.stringify(run.mock.calls.at(-1))).toContain("Restore focus");
+  expect(JSON.stringify(run.mock.calls.at(-1))).toContain("DaleStudy/daleui#7");
   expect(result.neurons).toBe(16);
 });
 
@@ -535,7 +536,7 @@ it("recalls the last comparison after reopening a session and can switch targets
     },
   ];
   const recall = { name: "recall_sources", arguments: {} };
-  const follow = planner({ intent: "tools" }, recall, "버튼 문제 [1]만 남았어요.");
+  const follow = planner("버튼 문제 [1]만 남았어요.");
   const resumed = await follow.ask("그중 이슈가 없는 것만 정리해 줘", structuredClone(history));
   expect(resumed.sources).toEqual(sources);
   expect(resumed.text).toContain("버튼");

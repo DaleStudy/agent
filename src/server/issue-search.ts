@@ -52,7 +52,7 @@ export function issueSearch(
         title: `${root}#${item.number} · ${item.title}`,
         url: `https://github.com/${root}/issues/${item.number}`,
       },
-      text: `${item.state} · ${item.title} · ${item.body?.slice(0, 400) ?? ""}`,
+      text: `${item.state} · ${item.body?.slice(0, 400) ?? ""}`,
     }));
     return {
       scope: `${root} 이슈 ‘${terms}’ 검색 · ${data.total_count}건 중 ${hits.length}건 확인${data.incomplete_results ? " (일부 결과만 수신)" : ""}`,
