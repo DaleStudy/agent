@@ -12,6 +12,7 @@ import { IssueCard, type ReviewActions } from "./IssueCard";
 import { Alerts, Library, SessionOptions, State } from "./Library";
 import { PullCard } from "./PullCard";
 import {
+  attachmentError,
   createAsk,
   quotaMessage,
   request,
@@ -23,6 +24,17 @@ import {
 
 const notice = "관리자는 열람 사유를 기록한 뒤 대화와 작업 내역을 볼 수 있어요.";
 const example = "커피챗은 어떻게 매칭해?";
+
+function AttachmentPreview({ file }: { file: File }) {
+  const [src, setSrc] = useState<string>();
+  useEffect(() => {
+    if (!file.type.startsWith("image/")) return;
+    const url = URL.createObjectURL(file);
+    setSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return src ? <img src={src} alt="" /> : null;
+}
 
 function Mark() {
   return (
@@ -184,7 +196,6 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
   const [admin, setAdmin] = useState(false);
   const logout = useCallback(() => reset(new SignedOut()), [reset]);
   const [files, setFiles] = useState<File[]>([]);
-  const picker = useRef<HTMLInputElement>(null);
 
   const [id, setId] = useState<string>();
   const [snapshot, setSnapshot] = useState<Snapshot>();
@@ -263,7 +274,17 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
   const blocked =
     !!latest?.issue &&
     ["publishing", "board", "uncertain", "retry", "duplicate"].includes(latest.issue.state);
-  const canAsk = !blocked && !!draft.trim() && !busy && !running && !loading && !limit;
+  const inputDisabled = busy || loading || running || blocked;
+  const canAsk = !inputDisabled && !!draft.trim() && !limit;
+
+  function attach(incoming: FileList) {
+    if (inputDisabled || !incoming.length) return;
+    const selected = [...files, ...incoming];
+    const error = attachmentError(selected);
+    setActionError(error);
+    if (!error) setFiles(selected);
+    input.current?.focus();
+  }
 
   function select(next: string) {
     if (next === id) {
@@ -535,57 +556,42 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
           {(loadError || actionError || (!running && limit)) && (
             <p role="alert">{loadError || actionError || limit}</p>
           )}
-          <div className="issueRow">
-            <input
-              type="file"
-              multiple
-              hidden
-              ref={picker}
-              accept="image/png,image/jpeg,image/webp,.txt,.md,.log,.csv,.json,.yaml,.yml,.ts,.js,.py,.css,.html"
-              onChange={(e) => {
-                const selected = [...files, ...Array.from(e.target.files ?? [])];
-                e.target.value = "";
-                if (
-                  selected.length > 4 ||
-                  selected.reduce((sum, f) => sum + f.size, 0) > 4194304 ||
-                  selected.some((f) => f.size > 2097152)
-                ) {
-                  setActionError("파일당 2MB, 최대 4개, 합계 4MB까지 첨부해 주세요.");
-                  return;
-                }
-                setFiles(selected);
-                setActionError("");
-              }}
-            />
+          <div className="issueRow attachments" aria-live="polite">
             {files.map((f, index) => (
               <button
                 key={String(index) + f.name}
                 type="button"
                 disabled={busy}
                 aria-label={`${f.name} 첨부 해제`}
-                onClick={() => setFiles(files.filter((_, i) => i !== index))}
+                onClick={() => {
+                  setFiles(files.filter((_, i) => i !== index));
+                  setActionError("");
+                  input.current?.focus();
+                }}
               >
-                {f.name} ×
+                <AttachmentPreview file={f} />
+                <span>{f.name}</span>
+                <Icon name="x" size="sm" />
               </button>
             ))}
           </div>
           <form
+            onDragOver={(event) => {
+              if (event.dataTransfer.types.includes("Files")) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = inputDisabled ? "none" : "copy";
+              }
+            }}
+            onDrop={(event) => {
+              if (!event.dataTransfer.types.includes("Files")) return;
+              event.preventDefault();
+              attach(event.dataTransfer.files);
+            }}
             onSubmit={(event) => {
               event.preventDefault();
               void submit();
             }}
           >
-            {!running && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={busy || blocked || loading}
-                onClick={() => picker.current?.click()}
-              >
-                첨부
-              </Button>
-            )}
             <textarea
               aria-label="질문"
               placeholder={
@@ -593,7 +599,13 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
               }
               rows={2}
               value={draft}
-              disabled={busy || loading || running || blocked}
+              ref={input}
+              disabled={inputDisabled}
+              onPaste={(event) => {
+                if (!event.clipboardData.files.length) return;
+                event.preventDefault();
+                attach(event.clipboardData.files);
+              }}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
                 if (

@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  attachmentError,
   createAsk,
   quotaMessage,
   SessionUnavailable,
@@ -145,6 +146,30 @@ it("reuses the question id after a lost response, then rotates it for a separate
   expect(initial.id).toBeTruthy();
   expect(retry).toEqual(initial);
   expect(next.id).not.toEqual(initial.id);
+});
+
+it("sends pasted screenshots and text files with the typed question", async () => {
+  const screenshot = new File(["image"], "image.png", { type: "image/png" });
+  const log = new File(["details"], "error.log");
+  const fetcher = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
+  vi.stubGlobal("fetch", fetcher);
+  expect(attachmentError([screenshot, log])).toBe("");
+  await createAsk()("a", "분석해 줘", undefined, [screenshot, log]);
+  const form: FormData = fetcher.mock.calls[0][1].body;
+  expect(form.get("text")).toBe("분석해 줘");
+  expect(form.getAll("files")).toEqual([screenshot, log]);
+});
+
+it("validates the total selection and each incoming attachment before submission", () => {
+  const image = new File([new Uint8Array(2 * 1024 * 1024)], "image.png", { type: "image/png" });
+  const text = new File(["text"], "log.txt");
+  expect(attachmentError([image, image])).toBe("");
+  expect(attachmentError([image, image, text])).toContain("4MB");
+  expect(attachmentError([text, text, text, text, text])).toContain("4개");
+  expect(attachmentError([new File([image, "!"], "large.jpg")])).toContain("2MB");
+  expect(attachmentError([new File([new Uint8Array(65537)], "large.md")])).toContain("64KB");
+  expect(attachmentError([new File(["pdf"], "report.pdf")])).toContain("PNG");
+  expect(attachmentError([new File([], "empty.txt")])).toContain("빈 파일");
 });
 
 it("requires space for a full reservation", () => {
