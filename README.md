@@ -32,11 +32,11 @@ bunx wrangler deploy --dry-run
 
 ### PR 미리보기
 
-[PR 워크플로](.github/workflows/pr.yml)가 빌드, 타입 검사, 린트와 테스트를 실행한다. 검사가 끝나면 검토한 PR 커밋에서 `bun run preview <PR 번호>`를 실행한다. 배포에는 Wrangler 로그인과 jq가 필요하다. 이 명령은 현재 작업 트리의 코드로 PR 전용 Worker와 D1을 만들거나 갱신한다. 배포 주소는 `https://dalestudy-agent-pr-<번호>.dalestudy.workers.dev`다.
+[PR 워크플로](.github/workflows/pr.yml)가 빌드, 타입 검사, 린트와 테스트를 실행한다. 같은 저장소에서 사용자가 `main`으로 보낸 PR은 검사 통과 후 `preview` 환경에 배포한다. 포크와 봇이 연 PR에서는 배포를 건너뛴다.
 
-운영 데이터는 사용하지 않는다. 미리보기는 GitHub 공개 자료만 읽고 Workers AI를 실제로 호출한다. 사용량 집계는 D1별로 분리된다. PR을 닫아도 Worker와 D1은 자동 삭제되지 않는다.
+각 PR에는 별도의 Worker, D1, 세션을 할당한다. 배포 주소는 `https://dalestudy-agent-pr-<번호>.dalestudy.workers.dev`다. 미리보기에서도 GitHub 공개 자료와 Workers AI를 실제로 사용하며 사용량 집계는 D1별로 분리된다. GitHub 클라이언트는 쓰기 요청을 외부로 보내지 않고 `simulated: true`를 반환한다. M1 화면에서는 조회만 제공한다. PR을 닫아도 Worker와 D1은 자동 삭제되지 않는다.
 
-자동 배포는 기본적으로 꺼져 있다. 배포 승인을 설정할 수 있는 저장소에서는 GitHub의 `preview` 환경에 승인 규칙을 설정하고 전용 `CLOUDFLARE_API_TOKEN`을 등록한 뒤 저장소 변수 `WORKERS_SUBDOMAIN`을 `dalestudy`로 설정한다. 같은 저장소의 PR만 배포하고 Dependabot은 제외한다.
+자동 배포에는 저장소 변수 `WORKERS_SUBDOMAIN=dalestudy`와 조직의 Actions 시크릿 `CLOUDFLARE_API_TOKEN` 접근 권한이 필요하다. 로컬에서는 Wrangler에 로그인하고 jq를 설치한 뒤 검토한 커밋에서 `bun run preview <PR 번호>`를 실행한다.
 
 #### 미리보기 로그인
 

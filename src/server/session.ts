@@ -3,7 +3,7 @@ import { MAX_NEURONS } from "../protocol";
 import { research } from "./research";
 import { Store } from "./store";
 
-export class ResearchSession extends Agent<{ DB: D1Database; AI: Ai }> {
+export class ResearchSession extends Agent<{ DB: D1Database; AI: Ai; PREVIEW?: "true" }> {
   private active?: AbortController;
   private get store() {
     return new Store(this.env.DB);
@@ -47,6 +47,7 @@ export class ResearchSession extends Agent<{ DB: D1Database; AI: Ai }> {
             (usage) => {
               neurons = usage;
             },
+            this.env.PREVIEW === "true",
           );
           combined.throwIfAborted();
           await this.store.finish(this.name, id, "completed", answer);

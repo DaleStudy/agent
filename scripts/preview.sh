@@ -23,7 +23,7 @@ jq --arg name "$name" --arg id "$id" '
 trap 'rm -- "$config"' EXIT
 
 bunx wrangler d1 migrations apply DB --config "$config" --remote
-PREVIEW_CONFIG="$config" bun run build
+env -u CLOUDFLARE_API_TOKEN PREVIEW_CONFIG="$config" bun run build
 jq -e --arg name "$name" --arg id "$id" '
   .name==$name and .vars.PREVIEW=="true" and
   (.d1_databases | length)==1 and .d1_databases[0].database_id==$id and

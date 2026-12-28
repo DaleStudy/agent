@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { authRoute } from "../src/server/auth";
-import { research } from "../src/server/research";
+import { githubClient, research } from "../src/server/research";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -39,5 +39,35 @@ it("validates team membership with the Workers Request implementation", async ()
   expect(requests.map((r) => r.redirect)).toEqual(["manual", "manual", "manual"]);
   expect(requests[2].url).toBe(
     "https://api.github.com/orgs/DaleStudy/teams/maintainer/memberships/member",
+  );
+});
+
+it("simulates GitHub writes only in previews and never sends them to GitHub", async () => {
+  const send = vi.fn();
+  vi.stubGlobal("fetch", send);
+  const signal = new AbortController().signal;
+  const preview = githubClient(signal, true);
+  const live = githubClient(signal, false);
+  for (const [method, path] of [
+    ["POST", "repos/DaleStudy/agent/issues"],
+    ["PATCH", "repos/DaleStudy/agent/issues/1"],
+    ["PUT", "repos/DaleStudy/agent/contents/README.md"],
+    ["DELETE", "repos/DaleStudy/agent/git/refs/heads/demo"],
+    ["POST", "graphql"],
+  ] as const) {
+    expect(await (await preview(path, { method })).json()).toEqual({
+      simulated: true,
+      method,
+      path,
+    });
+    await expect(live(path, { method })).rejects.toThrow("읽기 전용");
+  }
+  expect(send).not.toHaveBeenCalled();
+  send.mockResolvedValueOnce(Response.json([]));
+  await preview("orgs/DaleStudy/repos");
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send).toHaveBeenCalledWith(
+    "https://api.github.com/orgs/DaleStudy/repos",
+    expect.objectContaining({ method: "GET" }),
   );
 });

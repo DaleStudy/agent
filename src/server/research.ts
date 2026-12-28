@@ -47,25 +47,34 @@ function safePath(path: string) {
 function encodePath(path: string) {
   return path.split("/").map(encodeURIComponent).join("/");
 }
-async function github(
-  path: string,
-  signal: AbortSignal,
-  host: "api.github.com" | "raw.githubusercontent.com" = "api.github.com",
-) {
-  for (let attempt = 0; attempt < 3; attempt++) {
+interface GitHubOptions {
+  host?: "api.github.com" | "raw.githubusercontent.com";
+  method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+}
+
+export function githubClient(signal: AbortSignal, preview: boolean) {
+  return async (path: string, { host = "api.github.com", method = "GET" }: GitHubOptions = {}) => {
     signal.throwIfAborted();
-    const response = await fetch(`https://${host}/${path}`, {
-      signal,
-      redirect: "manual",
-      headers: { "User-Agent": "DaleStudy-agent" },
-    }).catch(() => null);
-    signal.throwIfAborted();
-    if (response?.ok || response?.status === 404) return response;
-    await response?.body?.cancel();
-    if (response && response.status < 500) break;
-    if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt));
-  }
-  throw new Error("GitHub 공개 자료를 조회할 수 없습니다.");
+    if (method !== "GET") {
+      if (!preview) throw new Error("GitHub 작업은 읽기 전용입니다.");
+      return Response.json({ simulated: true, method, path });
+    }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      signal.throwIfAborted();
+      const response = await fetch(`https://${host}/${path}`, {
+        method,
+        signal,
+        redirect: "manual",
+        headers: { "User-Agent": "DaleStudy-agent" },
+      }).catch(() => null);
+      signal.throwIfAborted();
+      if (response?.ok || response?.status === 404) return response;
+      await response?.body?.cancel();
+      if (response && response.status < 500) break;
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt));
+    }
+    throw new Error("GitHub 공개 자료를 조회할 수 없습니다.");
+  };
 }
 
 function rank(path: string, terms: string[]) {
@@ -83,7 +92,7 @@ async function collect(
   repo: Repository,
   target: Target,
   step: (label: string) => void,
-  signal: AbortSignal,
+  github: ReturnType<typeof githubClient>,
 ) {
   const root = `DaleStudy/${repo.name}`;
   const api = `repos/${root}`;
@@ -105,11 +114,11 @@ async function collect(
     const issues: Issue[] = [];
     if (numbers.length) {
       for (const n of numbers) {
-        const result = await github(`${api}/issues/${n}`, signal);
+        const result = await github(`${api}/issues/${n}`);
         if (result.ok) issues.push(await result.json<Issue>());
       }
     } else {
-      const result = await github(`${api}/issues?state=all&sort=updated&per_page=30`, signal);
+      const result = await github(`${api}/issues?state=all&sort=updated&per_page=30`);
       if (result.ok) issues.push(...(await result.json<Issue[]>()));
       issues.sort((a, b) => rank(b.title, terms) - rank(a.title, terms));
     }
@@ -124,7 +133,7 @@ async function collect(
 
   const issueOnly = !terms.length && items.length > 0;
   step(`${root} 파일 목록 조회`);
-  const result = await github(`${api}/git/trees/${branch}?recursive=1`, signal);
+  const result = await github(`${api}/git/trees/${branch}?recursive=1`);
   if (!result.ok) return items;
   const { tree } = await result.json<{ tree: Entry[] }>();
   const entries = tree.filter((e) => e.type === "blob" && e.size <= 200000 && safePath(e.path));
@@ -145,7 +154,7 @@ async function collect(
   for (const { path } of [...files.slice(0, 4), ...guides]) {
     step(`${root}/${path} 읽기`);
     const file = `${branch}/${encodePath(path)}`;
-    const response = await github(`${root}/${file}`, signal, "raw.githubusercontent.com");
+    const response = await github(`${root}/${file}`, { host: "raw.githubusercontent.com" });
     if (!response.ok) continue;
     items.push({
       title: `${repo.name}/${path}`,
@@ -163,7 +172,9 @@ export async function research(
   step: (label: string) => void,
   signal: AbortSignal,
   onUsage?: (neurons: number) => void,
+  preview = false,
 ) {
+  const github = githubClient(signal, preview);
   let neurons: number | null = 0;
   const question = messages.at(-1)?.text ?? "";
   const history = messages
@@ -201,7 +212,7 @@ export async function research(
   }
 
   step("DaleStudy 공개 저장소 목록 조회");
-  const response = await github("orgs/DaleStudy/repos?type=public&per_page=100", signal);
+  const response = await github("orgs/DaleStudy/repos?type=public&per_page=100");
   if (!response.ok) throw new Error("DaleStudy 공개 저장소를 찾지 못했습니다.");
   const repos = (await response.json<Repository[]>()).filter(
     (r) =>
@@ -227,7 +238,7 @@ export async function research(
   const sources: Source[] = [];
   let evidence = "";
   for (const { repo, target } of valid) {
-    const items = await collect(repo, target, step, signal);
+    const items = await collect(repo, target, step, github);
     const quota = Math.floor(24000 / valid.length);
     const guides = items.filter((item) => item.guide).length;
     const guideLimit = Math.floor(quota / (4 * Math.max(1, guides)));
