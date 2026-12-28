@@ -236,38 +236,3 @@ it("renders safe inline citations and keeps the final failure with its own steps
   expect(html).toContain("작업 내역 · 2단계");
   expect(html.indexOf("이전 작업")).toBeLessThan(html.indexOf("후속 요청"));
 });
-
-it("keeps community actions explicit and never treats a GitHub issue as a job", async () => {
-  const { suggestion } = await import("../src/community");
-  expect(suggestion("이번 주 베스트 글 후보를 보여 줘")).toBe("ranking");
-  expect(suggestion("감사일기 자동화 이슈를 만들어 줘")).toBeUndefined();
-  const { Review } = await import("../src/ui/Automations");
-  const run = {
-    kind: "ranking",
-    status: "ready",
-    id: "x",
-    own: true,
-    actor: "42",
-    channel: "1234",
-    reason: "반응과 댓글",
-    body: "최종 문안",
-    steps: [],
-    time: Date.now(),
-    expires: Date.now() + 900000,
-  } as const;
-  const render = (preview: boolean, own: boolean) =>
-    renderToStaticMarkup(
-      createElement(Review, {
-        run: { ...run, own, steps: [] },
-        preview,
-        busy: false,
-        batch: false,
-        selected: false,
-        toggle: () => {},
-        act: () => {},
-      }),
-    );
-  expect(render(true, true)).toContain("승인하고 모의 실행");
-  expect(render(false, true)).toContain("승인하고 운영진 채널에 게시");
-  expect(render(false, false)).not.toContain("승인하고");
-});

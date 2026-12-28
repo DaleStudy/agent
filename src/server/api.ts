@@ -2,7 +2,6 @@ import { getAgentByName } from "agents";
 import { z } from "zod";
 import type { IssueProposal } from "../protocol";
 import { type AuthEnv, authenticate, authRoute, type Identity, issueToken } from "./auth";
-import { community } from "./community";
 import { DiscordDenied, postDiscord } from "./discord";
 import { fileKey, type Upload, uploads } from "./files";
 import { publish } from "./issue-publish";
@@ -13,7 +12,6 @@ import { Store } from "./store";
 
 type Resources = {
   DB: D1Database;
-  COMMUNITY?: Fetcher;
   DISCORD_TOKEN?: string;
   AI: Ai;
   PATCHES: R2Bucket;
@@ -61,14 +59,6 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
   const user = await identity(request, env);
   if (!user) return error(401, "로그인이 필요합니다.");
   const owner = user.id;
-  if (pathname === "/api/community") {
-    if (!post) return error(405, "POST 요청만 허용합니다.");
-    const response = await community(request, env, owner);
-    return new Response(response.body, {
-      status: response.status,
-      headers: { "content-type": "application/json", "cache-control": "private, no-store" },
-    });
-  }
   const store = new Store(env.DB);
   if (pathname.startsWith("/api/admin")) {
     if (!user.admin) return error(403, "관리자 권한이 필요합니다.");
@@ -112,7 +102,6 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
       ...usage,
       preview: env.PREVIEW === "true",
       discord: env.PREVIEW === "true" || !!env.DISCORD_TOKEN,
-      community: env.PREVIEW === "true" || !!env.COMMUNITY,
     });
   }
   const file = pathname.match(/^\/api\/sessions\/([a-f0-9-]{36})\/files\/([a-f0-9-]{36})$/);

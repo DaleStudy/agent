@@ -9,7 +9,6 @@ export interface Session {
 }
 export interface Overview {
   admin?: boolean;
-  community?: boolean;
   discord?: boolean;
   login: string;
   sessions: Session[];
