@@ -32,6 +32,7 @@ jq -e --arg name "$name" --arg id "$id" '
   .name==$name and .vars.PREVIEW=="true" and
   .r2_buckets[0].bucket_name==$name and .containers[0].class_name=="Sandbox" and
   (.d1_databases | length)==1 and .d1_databases[0].database_id==$id and
+  (.services | length)==1 and .services[0].binding=="LOGIN" and
   .services[0].service=="dalestudy-agent-login" and .services[0].entrypoint=="PreviewLogin"
 ' dist/server/wrangler.json >/dev/null
 bunx wrangler deploy --config dist/server/wrangler.json

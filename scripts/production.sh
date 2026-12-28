@@ -10,6 +10,7 @@ set -C
 jq --arg name "$name" --arg id "$id" '
   .name=$name | .workers_dev=false | .preview_urls=false |
   .routes=[{pattern:"agent.dalestudy.com",custom_domain:true}] |
+  .services=[{binding:"COMMUNITY",service:"community-manager",entrypoint:"Operations"}] |
   .r2_buckets[0].bucket_name=$name |
   .d1_databases[0].database_name=$name | .d1_databases[0].database_id=$id
 ' wrangler.jsonc > "$config"
@@ -19,6 +20,8 @@ env -u CLOUDFLARE_API_TOKEN WORKER_CONFIG="$config" bun run build
 jq -e --arg name "$name" --arg id "$id" '
   .name==$name and .workers_dev==false and .vars.PREVIEW==null and
   .routes[0].pattern=="agent.dalestudy.com" and .routes[0].custom_domain and
+  (.services | length)==1 and .services[0].binding=="COMMUNITY" and
+  .services[0].service=="community-manager" and .services[0].entrypoint=="Operations" and
   .r2_buckets[0].bucket_name==$name and .d1_databases[0].database_id==$id
 ' dist/server/wrangler.json >/dev/null
 bunx wrangler d1 migrations apply DB --config "$config" --remote
