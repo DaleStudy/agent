@@ -9,6 +9,7 @@ export interface Session {
 }
 export interface Overview {
   admin?: boolean;
+  community?: boolean;
   login: string;
   sessions: Session[];
   running: number;
@@ -30,6 +31,7 @@ export interface Message {
 export interface Detail {
   session: Session;
   messages: Message[];
+  history?: Record<string, string[]>;
   steps: string[];
   error: string | null;
 }

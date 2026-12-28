@@ -1,4 +1,4 @@
-import { Button, Tag } from "daleui";
+import { Button } from "daleui";
 import { useEffect, useState } from "react";
 import type { Folder, Overview, Session, SessionAction, Status } from "../protocol";
 import { notifications, request } from "./session";
@@ -12,15 +12,11 @@ export function State({ status }: { status: Status }) {
     stopped: "중단됨",
     failed: "실패",
   };
-  const tone = {
-    idle: "neutral",
-    waiting: "warning",
-    running: "brand",
-    completed: "success",
-    stopped: "neutral",
-    failed: "danger",
-  } as const;
-  return <Tag tone={tone[status]}>{labels[status]}</Tag>;
+  return (
+    <span className="state" data-state={status}>
+      {labels[status]}
+    </span>
+  );
 }
 
 export type Manage = (session: string, action: SessionAction, title?: string) => Promise<void>;
@@ -71,6 +67,7 @@ export function Library({
       : remote
         ? result && sessions.filter((s) => result.some((item) => item.id === s.id))
         : sessions.filter((s) => !!s.archived === (folder === "archive"));
+  const rank = (s: Session) => (s.status === "waiting" ? 0 : s.status === "failed" ? 1 : 2);
   return (
     <nav aria-label="작업 세션">
       <div className="folders">
@@ -114,37 +111,49 @@ export function Library({
       ) : items.length === 0 ? (
         <small>{q ? "검색 결과가 없어요." : "작업 세션이 없어요."}</small>
       ) : null}
-      {items?.map((item) =>
-        folder === "trash" ? (
-          <div className="session" key={item.id}>
-            <span title={item.title}>{item.title}</span>
-            <Button
-              size="sm"
+      {items
+        ?.toSorted((a, b) => rank(a) - rank(b))
+        .map((item) =>
+          folder === "trash" ? (
+            <div className="session" key={item.id}>
+              <span title={item.title}>{item.title}</span>
+              <Button
+                size="sm"
+                disabled={busy}
+                variant="outline"
+                onClick={() => manage(item.id, "restore")}
+              >
+                복원
+              </Button>
+            </div>
+          ) : (
+            <button
+              className="session"
+              type="button"
+              key={item.id}
+              title={item.title}
               disabled={busy}
-              variant="outline"
-              onClick={() => manage(item.id, "restore")}
+              aria-current={item.id === id ? "page" : undefined}
+              onClick={() => select(item.id)}
             >
-              복원
-            </Button>
-          </div>
-        ) : (
-          <button
-            className="session"
-            type="button"
-            key={item.id}
-            title={item.title}
-            disabled={busy}
-            aria-current={item.id === id ? "page" : undefined}
-            onClick={() => select(item.id)}
-          >
-            <span>
-              {item.archived && q ? "[보관] " : ""}
-              {item.title}
-            </span>
-            <State status={item.status} />
-          </button>
-        ),
-      )}
+              <span>
+                {item.archived && q ? "[보관] " : ""}
+                {item.title}
+              </span>
+              {item.status === "completed" ? (
+                <small title="완료">
+                  완료 ·{" "}
+                  {new Date(item.updatedAt).toLocaleDateString("ko-KR", {
+                    month: "numeric",
+                    day: "numeric",
+                  })}
+                </small>
+              ) : (
+                <State status={item.status} />
+              )}
+            </button>
+          ),
+        )}
     </nav>
   );
 }

@@ -203,3 +203,71 @@ it("distinguishes scope confirmation from approving a push and keeps failed chec
   ])
     expect(ready).toContain(text);
 });
+
+it("renders safe inline citations and keeps the final failure with its own steps", () => {
+  const html = renderToStaticMarkup(
+    createElement(Conversation, {
+      detail: {
+        session: { id: "s", title: "작업", status: "failed", updatedAt: 1 },
+        messages: [
+          { id: "a", role: "user", text: "질문", sources: [] },
+          {
+            id: "b",
+            role: "assistant",
+            text: "**결론** `code` [1] [2] <img>\n- 첫 번째",
+            sources: [
+              { title: "근거", url: "https://github.com/DaleStudy/agent/issues/1#issuecomment-3" },
+              { title: "가짜", url: "https://github.com.example.com/x" },
+            ],
+          },
+          { id: "c", role: "user", text: "후속 요청", sources: [] },
+        ],
+        history: { a: ["조사 시작", "이전 작업", "답변 완료"], c: ["조사 시작", "읽기 실패"] },
+        steps: ["조사 시작", "이전 작업", "답변 완료", "조사 시작", "읽기 실패"],
+        error: "조회에 실패했어요.",
+      },
+    }),
+  );
+  expect(html).toContain("<strong>결론</strong>");
+  expect(html).toContain("<code>code</code>");
+  expect(html).toContain("<li>첫 번째</li>");
+  expect(html).not.toContain("github.com.example");
+  expect(html).toContain("&lt;img&gt;");
+  expect(html).toContain("작업 내역 · 2단계");
+  expect(html.indexOf("이전 작업")).toBeLessThan(html.indexOf("후속 요청"));
+});
+
+it("keeps community actions explicit and never treats a GitHub issue as a job", async () => {
+  const { suggestion } = await import("../src/community");
+  expect(suggestion("이번 주 베스트 글 후보를 보여 줘")).toBe("ranking");
+  expect(suggestion("감사일기 자동화 이슈를 만들어 줘")).toBeUndefined();
+  const { Review } = await import("../src/ui/Automations");
+  const run = {
+    kind: "ranking",
+    status: "ready",
+    id: "x",
+    own: true,
+    actor: "42",
+    channel: "1234",
+    reason: "반응과 댓글",
+    body: "최종 문안",
+    steps: [],
+    time: Date.now(),
+    expires: Date.now() + 900000,
+  } as const;
+  const render = (preview: boolean, own: boolean) =>
+    renderToStaticMarkup(
+      createElement(Review, {
+        run: { ...run, own, steps: [] },
+        preview,
+        busy: false,
+        batch: false,
+        selected: false,
+        toggle: () => {},
+        act: () => {},
+      }),
+    );
+  expect(render(true, true)).toContain("승인하고 모의 실행");
+  expect(render(false, true)).toContain("승인하고 운영진 채널에 게시");
+  expect(render(false, false)).not.toContain("승인하고");
+});
