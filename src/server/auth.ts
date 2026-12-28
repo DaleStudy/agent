@@ -96,13 +96,18 @@ function redirect(location: string, ...cookies: string[]) {
   return new Response(null, { status: 303, headers });
 }
 
-async function login(origin: string, env: AuthEnv) {
-  const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
+interface LoginTarget {
+  callbackUrl: string;
+  statePrefix: string;
+}
+
+async function login(origin: string, env: AuthEnv, target: LoginTarget) {
+  const state = target.statePrefix + base64url(crypto.getRandomValues(new Uint8Array(32)));
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(verifier));
   const params = new URLSearchParams({
     client_id: env.GITHUB_CLIENT_ID,
-    redirect_uri: `${origin}/auth/callback`,
+    redirect_uri: target.callbackUrl,
     state,
     code_challenge: base64url(new Uint8Array(digest)),
     code_challenge_method: "S256",
@@ -113,7 +118,7 @@ async function login(origin: string, env: AuthEnv) {
   );
 }
 
-async function callback(request: Request, env: AuthEnv) {
+async function callback(request: Request, env: AuthEnv, target: LoginTarget) {
   const { origin, searchParams: params } = new URL(request.url);
   const code = params.get("code");
   const [state, verifier] = ((await unseal(request, env, oauth)) ?? "").split(".");
@@ -127,7 +132,7 @@ async function callback(request: Request, env: AuthEnv) {
       client_secret: env.GITHUB_CLIENT_SECRET,
       code,
       code_verifier: verifier,
-      redirect_uri: `${origin}/auth/callback`,
+      redirect_uri: target.callbackUrl,
     }),
   });
   if (!response.ok) return denied();
@@ -141,7 +146,14 @@ async function callback(request: Request, env: AuthEnv) {
   return redirect("/", cookie(oauth), await seal(env, origin, session, token, age));
 }
 
-export async function authRoute(request: Request, env: AuthEnv): Promise<Response> {
+export async function authRoute(
+  request: Request,
+  env: AuthEnv,
+  target: LoginTarget = {
+    callbackUrl: new URL("/auth/callback", request.url).href,
+    statePrefix: "",
+  },
+): Promise<Response> {
   const { origin, pathname } = new URL(request.url);
   if (pathname === "/auth/logout" && request.method === "POST") {
     return redirect("/", cookie(session), cookie(oauth));
@@ -150,9 +162,10 @@ export async function authRoute(request: Request, env: AuthEnv): Promise<Respons
     return new Response("GitHub 로그인을 설정해 주세요.", { status: 503 });
   }
   try {
-    if (request.method === "GET" && pathname === "/auth/login") return await login(origin, env);
+    if (request.method === "GET" && pathname === "/auth/login")
+      return await login(origin, env, target);
     if (request.method === "GET" && pathname === "/auth/callback")
-      return await callback(request, env);
+      return await callback(request, env, target);
     return new Response(null, { status: 404 });
   } catch {
     return denied();

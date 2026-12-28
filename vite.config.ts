@@ -4,7 +4,11 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 export default defineConfig(({ mode }) => ({
   plugins: [
-    cloudflare({ remoteBindings: mode === "remote", viteEnvironment: { name: "ssr" } }),
+    cloudflare({
+      configPath: process.env.PREVIEW_CONFIG,
+      remoteBindings: mode === "remote",
+      viteEnvironment: { name: "ssr" },
+    }),
     tanstackStart(),
     react(),
   ],
