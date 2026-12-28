@@ -228,3 +228,84 @@ it("approves just the current preview message once and ignores client changes", 
   expect((await send(`/${id}/issue`, { message: cancelled, action: "cancel" })).status).toBe(202);
   expect((await approve(cancelled)).status).toBe(409);
 });
+
+it("freezes selected issue changes at review and accepts only that revision once", async () => {
+  const origin = "https://dalestudy-agent-pr-32.dalestudy.workers.dev";
+  const preview: Bindings = {
+    ...bindings,
+    PREVIEW: "true",
+    LOGIN: { fetch: async () => Response.json(user) } as unknown as Fetcher,
+  };
+  const send = (path: string, body?: unknown) =>
+    api(
+      new Request(`${origin}/api/sessions${path}`, {
+        method: body ? "POST" : "GET",
+        headers: { origin },
+        body: JSON.stringify(body),
+      }),
+      preview,
+    );
+  const { id } = await (await send("", {})).json<Session>();
+  const get = async () => (await (await send(`/${id}`)).json<Detail>()).messages.at(-1)?.issue;
+  const job = crypto.randomUUID();
+  const changes = [1, 2, 3].map((number) => ({
+    number,
+    repo: "skills",
+    node: `I${number}`,
+    state: "open" as const,
+    reason: null,
+    title: "작업",
+    body: "본문",
+    updated: "2025-01-01",
+    why: "오래됨",
+    selected: false,
+    patch: { kind: "close" as const, reason: "NOT_PLANNED" as const, comment: "이유" },
+  }));
+  vi.mocked(research).mockResolvedValueOnce({
+    text: "정리",
+    neurons: 1,
+    sources: [],
+    issue: {
+      state: "draft",
+      revision: "r1",
+      changes,
+      repo: "skills",
+      request: "정리",
+      draftOnly: false,
+      board: false,
+    },
+  });
+  await send(`/${id}/ask`, { id: job, text: "정리" });
+  await vi.waitFor(async () => expect((await get())?.changes).toHaveLength(3));
+  const decide = (action: string, revision: string, choices?: unknown) =>
+    send(`/${id}/issue`, { action, message: `${job}-reply`, revision, choices });
+  expect((await decide("approve", "r1")).status).toBe(409);
+  const selection = [
+    { index: 0, patch: { ...changes[0].patch, comment: "최종 댓글", reason: "COMPLETED" } },
+    { index: 2, patch: { ...changes[2].patch, comment: "" } },
+  ];
+  for (const forged of [
+    [],
+    [selection[0], selection[0]],
+    [{ ...selection[1], index: 9 }],
+    [{ index: 0, patch: { kind: "reopen" } }],
+    [{ ...selection[0], repo: "other" }],
+  ]) {
+    expect((await decide("review", "r1", forged)).status).toBe(409);
+  }
+  expect((await decide("review", "r1", selection)).status).toBe(202);
+  const ready = await get();
+  expect(ready?.state).toBe("ready");
+  expect((await decide("approve", "r1")).status).toBe(409);
+  const revision = ready?.revision ?? "";
+  expect((await decide("approve", revision, selection)).status).toBe(409);
+  expect((await decide("approve", revision)).status).toBe(202);
+  expect((await decide("approve", revision)).status).toBe(409);
+  const final = await get();
+  expect(final?.simulated).toBe(true);
+  expect(final?.changes?.map((c) => [c.number, c.done, c.patch])).toEqual([
+    [1, true, selection[0].patch],
+    [2, undefined, changes[1].patch],
+    [3, true, selection[1].patch],
+  ]);
+});

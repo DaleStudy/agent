@@ -2,6 +2,7 @@ import { getAgentByName } from "agents";
 import type { IssueProposal } from "../protocol";
 import { type AuthEnv, authenticate, authRoute, issueToken } from "./auth";
 import { publish } from "./issue-publish";
+import { decideChanges } from "./manage-review";
 import type { ResearchSession } from "./session";
 import { Store } from "./store";
 
@@ -74,6 +75,20 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
     const issue = current?.issue;
     const conflict = () => error(409, "최신 작업 상태를 확인한 뒤 다시 시도해 주세요.");
     if (!current || !issue || decision?.message !== `${current.id}-reply`) return conflict();
+    if (issue.changes) {
+      const token = env.PREVIEW === "true" ? null : await issueToken(request, env);
+      if (!token && env.PREVIEW !== "true") return error(401, "로그인이 필요합니다.");
+      const label = await decideChanges(
+        issue,
+        current.updated,
+        decision,
+        token ? { ...user, token } : null,
+        (from, to) => store.transition(id, current.id, from, to),
+      );
+      if (!label) return conflict();
+      await agent.issueChanged(current.id, label);
+      return new Response(null, { status: 202 });
+    }
     const change = (next: IssueProposal) => store.transition(id, current.id, issue, next);
     const choice = decision.action;
     if (choice === "cancel") {

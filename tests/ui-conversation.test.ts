@@ -86,3 +86,69 @@ it("only offers approval on the latest final version and exposes the previous te
   expect(html).toContain("DaleStudy/coffee");
   expect(html).toContain("Backlog");
 });
+
+it("shows a read-only final review with the original duplicate link, omitted comment and title diff", () => {
+  const base = {
+    number: 7,
+    repo: "skills",
+    title: "이전 제목",
+    body: "원문",
+    updated: "2025-09-23",
+    state: "open" as const,
+    reason: null,
+    why: "장기 미활동",
+    selected: true,
+    node: "I7",
+  };
+  const html = renderToStaticMarkup(
+    createElement(Conversation, {
+      detail: {
+        session: { id: "id", title: "일괄 정리", status: "waiting", updatedAt: 0 },
+        error: null,
+        steps: [],
+        messages: [
+          {
+            id: "reply",
+            role: "assistant",
+            text: "검토",
+            sources: [],
+            issue: {
+              state: "ready",
+              revision: "v",
+              request: "변경",
+              repo: "skills",
+              draftOnly: false,
+              board: false,
+              changes: [
+                {
+                  ...base,
+                  patch: { kind: "close", reason: "DUPLICATE", duplicate: 10, comment: "" },
+                },
+                {
+                  ...base,
+                  node: "I8",
+                  number: 8,
+                  patch: { kind: "edit", title: "새 제목", body: "원문" },
+                },
+                {
+                  ...base,
+                  node: "I9",
+                  number: 9,
+                  selected: false,
+                  patch: { kind: "comment", comment: "선택 안 됨" },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    }),
+  );
+  expect(html).toContain("https://github.com/DaleStudy/skills/issues/10");
+  expect(html).toContain("댓글 없이 닫기");
+  expect(html).toContain("새 제목");
+  expect(html).toContain("이전 제목");
+  expect(html).not.toContain("선택 안 됨");
+  expect(html).not.toContain("<textarea");
+  expect(html).toContain("2건 승인");
+});
