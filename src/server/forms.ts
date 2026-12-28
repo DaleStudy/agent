@@ -1,5 +1,6 @@
 import { parse } from "yaml";
 import { z } from "zod";
+import type { Source } from "../protocol";
 import type { Reader } from "./issue-draft";
 
 const option = z.object({ label: z.string(), required: z.boolean().optional() });
@@ -49,7 +50,11 @@ function template(source: string, text: string): Form | undefined {
     return { ...result.data, source };
 }
 
-async function load(repo: { name: string; default_branch: string }, github: Reader) {
+async function load(
+  repo: { name: string; default_branch: string },
+  github: Reader,
+  inherited = false,
+) {
   const branch = repo.default_branch.split("/").map(encodeURIComponent).join("/");
   const tree = await github(`repos/DaleStudy/${repo.name}/git/trees/${branch}?recursive=1`);
   if (!tree.ok) throw new Error("양식 목록 조회 실패");
@@ -59,26 +64,31 @@ async function load(repo: { name: string; default_branch: string }, github: Read
   }>();
   if (truncated) throw new Error("양식 목록 미완료");
   const forms: Form[] = [];
-  const guides: string[] = [];
+  const guides: (Source & { content: string })[] = [];
   let configured = false,
     blank = true;
   for (const file of files) {
     const path = file.path;
     const guide = /^(?:\.github\/|docs\/)?(?:AGENTS|CONTRIBUTING)\.md$/i.test(path);
+    if (inherited && /AGENTS\.md$/i.test(path)) continue;
     if (
       file.type !== "blob" ||
       (!guide && !/^\.github\/ISSUE_TEMPLATE\/[^/]+\.(ya?ml|md)$/i.test(path))
     )
       continue;
     if (file.size > 64000) throw new Error("양식 또는 기여 가이드 크기 초과");
-    const response = await github(
-      `DaleStudy/${repo.name}/${branch}/${path.split("/").map(encodeURIComponent).join("/")}`,
-      { host: "raw.githubusercontent.com" },
-    );
+    const filePath = `${branch}/${path.split("/").map(encodeURIComponent).join("/")}`;
+    const response = await github(`DaleStudy/${repo.name}/${filePath}`, {
+      host: "raw.githubusercontent.com",
+    });
     if (!response.ok) throw new Error("양식 조회 실패");
     const text = await response.text();
     if (guide) {
-      guides.push(`${path}\n${text.slice(0, 3600)}`);
+      guides.push({
+        title: `${repo.name}/${path}`,
+        url: `https://github.com/DaleStudy/${repo.name}/blob/${filePath}`,
+        content: text.slice(0, 3600),
+      });
       continue;
     }
     try {
@@ -106,7 +116,7 @@ export async function issueRules(
   const own = await load(repo, github);
   const selected =
     !own.forms.length && !own.configured && common && repo.name !== common.name
-      ? await load(common, github)
+      ? await load(common, github, true)
       : own;
   return {
     forms: selected.forms.length ? selected.forms : selected.blank ? [fallback] : [],

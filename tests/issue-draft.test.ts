@@ -98,6 +98,14 @@ it("uses repository fields first and asks for missing required answers only", as
   });
   expect(get.mock.calls.every(([url]) => !url.includes("repos/DaleStudy/.github/"))).toBe(true);
   expect(JSON.stringify(run.mock.calls)).toContain("제목은 한국어");
+  expect(filled.sources).toContainEqual({
+    title: "coffee/AGENTS.md",
+    url: "https://github.com/DaleStudy/coffee/blob/main/AGENTS.md",
+  });
+  expect(filled.sources).toContainEqual({
+    title: "coffee/CONTRIBUTING.md",
+    url: "https://github.com/DaleStudy/coffee/blob/main/CONTRIBUTING.md",
+  });
 });
 it("inherits the organization form unless a repository config overrides it", async () => {
   const files = { ".github/.github/ISSUE_TEMPLATE/bug.yaml": form };
