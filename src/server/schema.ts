@@ -1,5 +1,5 @@
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
-import type { Source } from "../protocol";
+import type { IssueProposal, Source } from "../protocol";
 
 export const sessions = sqliteTable(
   "sessions",
@@ -21,6 +21,7 @@ export const jobs = sqliteTable(
     id: text().notNull(),
     question: text().notNull(),
     answer: text(),
+    issue: text({ mode: "json" }).$type<IssueProposal>(),
     sources: text({ mode: "json" }).$type<Source[]>(),
     status: text({ enum: ["running", "completed", "stopped", "failed"] }).notNull(),
     started: integer().notNull(),

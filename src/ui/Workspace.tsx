@@ -1,6 +1,7 @@
 import { Button, Card, HStack, Icon, Spinner, Tag, VStack } from "daleui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Detail, Session, Status } from "../protocol";
+import type { Detail, IssueAction, Session, Status } from "../protocol";
+import { IssueCard, type ReviewActions } from "./IssueCard";
 import {
   createAsk,
   quotaMessage,
@@ -32,7 +33,7 @@ function Login() {
           <p>
             달레 스터디 운영진 전용 작업 공간이에요.
             <br />
-            공개 저장소에 관해 질문하고 근거를 확인하세요.
+            공개 저장소를 조사하고 이슈를 작성하세요.
           </p>
           <form action="/auth/login" method="get">
             <Button type="submit">
@@ -50,6 +51,7 @@ function Login() {
 function State({ status }: { status: Status }) {
   const labels = {
     idle: "대기",
+    waiting: "승인 대기",
     running: "조사 중",
     completed: "완료",
     stopped: "중단됨",
@@ -57,6 +59,7 @@ function State({ status }: { status: Status }) {
   };
   const tone = {
     idle: "neutral",
+    waiting: "warning",
     running: "brand",
     completed: "success",
     stopped: "neutral",
@@ -65,9 +68,15 @@ function State({ status }: { status: Status }) {
   return <Tag tone={tone[status]}>{labels[status]}</Tag>;
 }
 
-export function Conversation({ detail, retry }: { detail: Detail; retry?: () => void }) {
+export function Conversation({
+  detail,
+  retry,
+  ...review
+}: ReviewActions & { detail: Detail; retry?: () => void }) {
   const end = useRef<HTMLDivElement>(null);
-  const last = detail.messages.at(-1)?.id;
+  const latest = detail.messages.at(-1);
+  const last = latest && `${latest.id}-${latest.issue?.state}`;
+  const previous = detail.messages.slice(0, -1).findLast((m) => m.issue?.body)?.issue;
   useEffect(() => {
     if (last) end.current?.scrollIntoView({ block: "nearest" });
   }, [last]);
@@ -84,7 +93,10 @@ export function Conversation({ detail, retry }: { detail: Detail; retry?: () => 
               <Mark />
               <strong>Agent</strong>
             </HStack>
-            <p className="answer">{message.text}</p>
+            {(!message.issue ||
+              ["choose", "missing", "duplicate", "draft", "ready"].includes(
+                message.issue.state,
+              )) && <p className="answer">{message.text}</p>}
             {message.sources.length > 0 && (
               <section className="sources">
                 <strong>출처</strong>
@@ -102,6 +114,16 @@ export function Conversation({ detail, retry }: { detail: Detail; retry?: () => 
                   </a>
                 ))}
               </section>
+            )}
+            {message.issue && (
+              <IssueCard
+                issue={message.issue}
+                current={message === latest}
+                previous={
+                  previous && ["ready", "draft"].includes(previous.state) ? previous : undefined
+                }
+                {...review}
+              />
             )}
           </article>
         ),
@@ -205,7 +227,10 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
   const latest = detail?.messages.at(-1);
   const failed =
     detail?.session.status === "failed" && latest?.role === "user" ? latest : undefined;
-  const canAsk = !!draft.trim() && !busy && !running && !loading && !limit;
+  const blocked =
+    !!latest?.issue &&
+    ["publishing", "board", "uncertain", "retry", "duplicate"].includes(latest.issue.state);
+  const canAsk = !blocked && !!draft.trim() && !busy && !running && !loading && !limit;
 
   function select(next: string) {
     if (next === id) {
@@ -220,8 +245,35 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
     setLoadError("");
   }
 
-  async function submit(retry = false) {
-    if (busy || (retry ? !failed || limit : !running && !canAsk)) return;
+  async function decide(action: IssueAction) {
+    if (!latest?.issue || busy) return;
+    setBusy(true);
+    setActionError("");
+    try {
+      await request(`/api/sessions/${id}/issue`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: latest.id, action }),
+      });
+    } catch (error) {
+      if (error instanceof SignedOut || error instanceof SessionUnavailable) {
+        reset(error);
+        return;
+      }
+      setActionError(error instanceof Error ? error.message : "등록 결과를 확인해 주세요.");
+    } finally {
+      await watcher.current?.refresh();
+      setBusy(false);
+    }
+  }
+
+  async function submit(retry = false, continuation?: string) {
+    if (
+      busy ||
+      (limit && continuation) ||
+      (!continuation && (retry ? !failed || limit : !running && !canAsk))
+    )
+      return;
     setBusy(true);
     setActionError("");
     let session = id;
@@ -234,7 +286,7 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
       if (running) await request(`/api/sessions/${session}/stop`, { method: "POST" });
       else if (retry && failed) await ask(session, failed.text, failed.id);
       else {
-        await ask(session, draft.trim());
+        await ask(session, continuation ?? draft.trim());
         setDraft("");
       }
     } catch (error) {
@@ -323,8 +375,23 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
           </button>
           <h1>{detail?.session.title ?? (loading ? "작업 세션" : "새 작업 세션")}</h1>
           {detail && <State status={detail.session.status} />}
-          {overview.preview && <Tag tone="warning">미리보기 · 읽기 전용</Tag>}
+          {overview.preview && <Tag tone="warning">미리보기 · 모의 실행</Tag>}
         </header>
+        {latest?.issue?.state === "ready" && (
+          <div className="reviewJump">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                const card = document.getElementById("current-issue");
+                card?.focus();
+                card?.scrollIntoView({ block: "start" });
+              }}
+            >
+              최종안으로 이동 ↓
+            </Button>
+          </div>
+        )}
         <div className="history">
           {loading ? (
             <div className="center">
@@ -334,6 +401,14 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
             <Conversation
               key={id}
               detail={detail}
+              busy={busy}
+              preview={overview.preview}
+              onDecision={decide}
+              onRevise={() => {
+                setDraft((text) => text || "수정 요청 — ");
+                input.current?.focus();
+              }}
+              onContinue={(text) => void submit(false, text)}
               retry={failed && !busy && !limit ? () => void submit(true) : undefined}
             />
           ) : (
@@ -341,7 +416,7 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
               <VStack gap="16">
                 <Mark />
                 <h2>무엇이 궁금하세요?</h2>
-                <p>DaleStudy 공개 저장소에서 답과 근거를 찾아드려요.</p>
+                <p>공개 저장소를 조사하거나 이슈 초안을 만들 수 있어요.</p>
                 <Button
                   variant="outline"
                   onClick={() => {
@@ -351,6 +426,15 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
                 >
                   <Icon name="messageCircle" />
                   {example}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setDraft("커피챗 신청 안내를 개선하는 이슈를 만들어 줘");
+                    input.current?.focus();
+                  }}
+                >
+                  커피챗 신청 안내 개선 이슈 작성
                 </Button>
               </VStack>
             </div>
@@ -368,10 +452,12 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
           >
             <textarea
               aria-label="질문"
-              placeholder="저장소에 관해 질문하세요"
+              placeholder={
+                blocked ? "위에서 다음 단계를 선택하세요" : "질문이나 작업 요청을 입력하세요"
+              }
               rows={2}
               value={draft}
-              disabled={busy || loading || running}
+              disabled={busy || loading || running || blocked}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
                 if (

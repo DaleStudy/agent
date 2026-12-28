@@ -204,6 +204,13 @@ header {
   padding-top: var(--spacing-16);
   border-top: var(--rule);
 }
+.issueCard a {
+  color: var(--colors-fg-brand-active);
+  font-weight: 600;
+}
+.issueCard a {
+  text-decoration: underline;
+}
 .sources a {
   display: flex;
   gap: var(--spacing-8);
@@ -295,4 +302,47 @@ textarea {
   .composer small {
     margin-top: var(--spacing-8);
   }
+}
+.issueCard {
+  display: grid;
+  gap: var(--spacing-12);
+  grid-template-columns: minmax(0, 1fr);
+  border: var(--rule);
+  border-radius: var(--radii-lg);
+  padding: clamp(1rem, 3vw, 1.5rem);
+  margin-top: var(--spacing-16);
+  scroll-margin-block: var(--spacing-16);
+}
+.issueCard:focus {
+  outline: 2px solid var(--accent);
+}
+.issueCard strong {
+  font-size: var(--font-sizes-lg);
+}
+.issueRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-8);
+}
+.issueBody,
+.issueCard pre {
+  white-space: pre-wrap;
+  line-height: 1.7;
+}
+.issueCard h3,
+.issueCard pre {
+  margin-block: var(--spacing-16) var(--spacing-8);
+}
+.issueCard h3 {
+  color: var(--colors-fg-brand-active);
+  font-weight: 600;
+}
+.issueCard details {
+  min-width: 0;
+}
+.reviewJump {
+  display: flex;
+  justify-content: center;
+  border-bottom: var(--rule);
 }

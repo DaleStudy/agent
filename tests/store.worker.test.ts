@@ -36,3 +36,29 @@ it("restores messages exactly once on replay and settles the daily reservation",
   const other = await store.create("third");
   expect(await store.start("third", other.id, "job", "hello", 9991)).toBe("limit");
 });
+
+it("only claims the latest revision once, blocking edits while registration is in flight", async () => {
+  const { id } = await store.create("owner");
+  const proposal = {
+    state: "ready",
+    title: "안내 개선",
+    body: "배경",
+    repo: "coffee",
+    request: "신청",
+    board: true,
+    draftOnly: false,
+  } as const;
+  for (const job of ["first", "second"]) {
+    await store.start("owner", id, job, "작업", 10);
+    await store.finish(id, job, "completed", { issue: proposal, text: "검토", neurons: 5 });
+  }
+  expect((await store.list("owner"))[0].status).toBe("waiting");
+  const claim = (job: string) =>
+    store.transition(id, job, proposal, { ...proposal, state: "publishing" });
+  expect(await claim("first")).toBe(false);
+  expect(await Promise.all([claim("second"), claim("second")])).toEqual(
+    expect.arrayContaining([true, false]),
+  );
+  expect(await store.start("owner", id, "third", "수정", 10)).toBe("busy");
+  expect((await store.messages(id)).at(-1)?.issue?.state).toBe("publishing");
+});

@@ -22,6 +22,9 @@ export class ResearchSession extends Agent<{ DB: D1Database; AI: Ai; PREVIEW?: "
     this.sql`insert into steps(job,label) values (${job},${label})`;
     this.broadcast("changed");
   }
+  async issueChanged(job: string, label: string) {
+    this.record(job, label);
+  }
   async steps() {
     return this.sql<{ label: string }>`select label from steps order by seq`.map(
       (row) => row.label,
