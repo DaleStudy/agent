@@ -405,3 +405,27 @@ textarea {
     monospace;
   tab-size: 2;
 }
+aside {
+  gap: var(--spacing-12);
+  overflow: auto;
+}
+nav {
+  min-height: 9rem;
+}
+@media (max-width: 46rem) {
+  .chat header {
+    gap: 4px;
+    padding: 4px;
+  }
+  .chat header h1 {
+    flex: 1;
+    min-width: 0;
+  }
+  .chat header span {
+    font-size: 0.7rem;
+  }
+  .composer form {
+    gap: 4px;
+    padding: 8px;
+  }
+}

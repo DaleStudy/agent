@@ -162,7 +162,7 @@ it("checks preview identity through the login Worker on each request", async () 
   const request = new Request(`${origin}/api/sessions`, { headers: { Cookie: "session=test" } });
   const response = await api(request, preview);
   expect(await response.json()).toMatchObject({ login: user.login, preview: true });
-  expect(fetch).toHaveBeenCalledWith(new URL("/identity", origin), {
+  expect(fetch).toHaveBeenCalledWith(new URL("/identity?role=1", origin), {
     headers: { Cookie: "session=test" },
     redirect: "manual",
   });
@@ -308,4 +308,75 @@ it("freezes selected issue changes at review and accepts only that revision once
     [2, undefined, changes[1].patch],
     [3, true, selection[1].patch],
   ]);
+});
+
+it("allows owners to inspect with an audit reason but never to act as another maintainer", async () => {
+  vi.mocked(authenticate).mockResolvedValue(user);
+  const { id } = await (await call("", "POST")).json<Session>();
+  const admin = (path: string, reason?: string) =>
+    api(
+      new Request(`https://example.org/api/admin${path}`, {
+        method: reason === undefined ? "GET" : "POST",
+        headers: { origin: "https://example.org" },
+        body: reason === undefined ? undefined : JSON.stringify({ reason }),
+      }),
+      bindings,
+    );
+  expect((await admin("")).status).toBe(403);
+  vi.mocked(authenticate).mockResolvedValue({ id: "99", login: "boss", admin: true });
+  expect((await call(`/${id}`)).status).toBe(404);
+  expect((await call(`/${id}/manage`, "POST", { action: "trash" })).status).toBe(409);
+  expect((await admin(`/${id}/inspect`, " ")).status).toBe(400);
+  expect((await admin(`/${id}/inspect`, "장애 확인")).status).toBe(200);
+  expect((await admin("")).status).toBe(200);
+  expect(await (await admin("")).json()).toMatchObject({
+    audit: [expect.objectContaining({ actor: "boss", target: id, reason: "장애 확인" })],
+  });
+  expect((await call(`/${id}/ask`, "POST", { id: crypto.randomUUID(), text: "x" })).status).toBe(
+    404,
+  );
+});
+
+it("retains owner-only attachments across trash and restore and purges R2 and session state at expiry", async () => {
+  vi.mocked(authenticate).mockResolvedValue(user);
+  vi.mocked(research).mockResolvedValueOnce({ text: "answer", sources: [], neurons: 22 });
+  const { id } = await (await call("", "POST")).json<Session>();
+  const upload = async (file: File) => {
+    const form = new FormData();
+    form.append("text", "분석");
+    form.append("id", crypto.randomUUID());
+    form.append("files", file);
+    return api(
+      new Request(`https://example.org/api/sessions/${id}/ask`, {
+        method: "POST",
+        headers: { origin: "https://example.org" },
+        body: form,
+      }),
+      bindings,
+    );
+  };
+  expect((await upload(new File(["bad"], "x.png", { type: "image/png" }))).status).toBe(400);
+  expect((await upload(new File(["오류 기록"], "log.txt", { type: "text/plain" }))).status).toBe(
+    202,
+  );
+  const read = async () => (await call(`/${id}`)).json<Detail>();
+  await vi.waitFor(async () => expect((await read()).session.status).toBe("completed"));
+  const file = (await read()).messages[0].files?.[0];
+  expect(file?.name).toBe("log.txt");
+  const path = `/${id}/files/${file?.id}`;
+  expect(await (await call(path)).text()).toBe("오류 기록");
+  vi.mocked(authenticate).mockResolvedValue({ id: "99", login: "boss", admin: true });
+  expect((await call(path)).status).toBe(404);
+  vi.mocked(authenticate).mockResolvedValue(user);
+  const manage = (action: string) => call(`/${id}/manage`, "POST", { action });
+  await manage("trash");
+  expect((await call(path)).status).toBe(404);
+  await manage("restore");
+  expect(await (await call(path)).text()).toBe("오류 기록");
+  await manage("trash");
+  await bindings.DB.prepare("update sessions set deleted=1 where id=?").bind(id).run();
+  const { purgeExpired } = await import("../src/server/purge");
+  await purgeExpired(bindings);
+  expect((await bindings.PATCHES.list({ prefix: `${id}/` })).objects).toHaveLength(0);
+  expect((await manage("restore")).status).toBe(409);
 });

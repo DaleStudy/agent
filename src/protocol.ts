@@ -1,11 +1,14 @@
 export type Status = "idle" | "waiting" | "running" | "completed" | "stopped" | "failed";
 export interface Session {
+  archived?: boolean;
+  deleted?: number | null;
   id: string;
   title: string;
   status: Status;
   updatedAt: number;
 }
 export interface Overview {
+  admin?: boolean;
   login: string;
   sessions: Session[];
   running: number;
@@ -17,6 +20,7 @@ export interface Source {
   url: string;
 }
 export interface Message {
+  files?: Attachment[];
   id: string;
   issue?: IssueProposal;
   role: "user" | "assistant";
@@ -124,3 +128,34 @@ export interface Pull {
   head?: string;
   followup: boolean;
 }
+
+export type Folder = "inbox" | "archive" | "all" | "trash";
+export type SessionAction = "rename" | "archive" | "unarchive" | "trash" | "restore";
+export type Attachment = { id: string; name: string; type: string; size: number };
+export const kinds = [
+  "저장소 조사",
+  "이슈 작성",
+  "이슈 관리",
+  "PR 생성",
+  "PR 수정",
+  "미분류",
+] as const;
+export type Kind = (typeof kinds)[number];
+export type Metrics = {
+  kind: Kind;
+  repo: string;
+  elapsed: number;
+  sandbox: number;
+  ai: number;
+  aiErrors: number;
+  github: number;
+  githubErrors: number;
+  commands: number;
+  commandErrors: number;
+};
+export type Total = Metrics & { month: string; status: string; count: number; neurons: number };
+export type Dashboard = {
+  sessions: (Session & { login: string | null })[];
+  totals: Total[];
+  audit: { actor: string; target: string; at: number; reason: string; action: string }[];
+};

@@ -31,7 +31,8 @@ export async function previewAuth(request: Request, env: AuthEnv) {
   )?.[1];
   if (!pr) return new Response(null, { status: 403 });
   if (pathname === "/identity") {
-    const user = await authenticate(request, env);
+    const params = new URL(request.url).searchParams;
+    const user = await authenticate(request, env, params.has("role"), params.has("catalog"));
     return Response.json(user, {
       status: user ? 200 : 401,
       headers: { "Cache-Control": "no-store" },

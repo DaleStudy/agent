@@ -1,8 +1,11 @@
+import "./operations.css";
 import { Button, Card, HStack, Icon, Spinner, Tag, VStack } from "daleui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Choice, Detail, IssueAction, Session, Status } from "../protocol";
+import type { Choice, Detail, IssueAction, Session, SessionAction } from "../protocol";
+import { Admin } from "./Admin";
 import { ChangeReview } from "./ChangeReview";
 import { IssueCard, type ReviewActions } from "./IssueCard";
+import { Alerts, Library, SessionOptions, State } from "./Library";
 import { PullCard } from "./PullCard";
 import {
   createAsk,
@@ -50,26 +53,6 @@ function Login() {
   );
 }
 
-function State({ status }: { status: Status }) {
-  const labels = {
-    idle: "대기",
-    waiting: "승인 대기",
-    running: "조사 중",
-    completed: "완료",
-    stopped: "중단됨",
-    failed: "실패",
-  };
-  const tone = {
-    idle: "neutral",
-    waiting: "warning",
-    running: "brand",
-    completed: "success",
-    stopped: "neutral",
-    failed: "danger",
-  } as const;
-  return <Tag tone={tone[status]}>{labels[status]}</Tag>;
-}
-
 export function Conversation({
   detail,
   retry,
@@ -89,9 +72,20 @@ export function Conversation({
     <div className="column thread" role="log" aria-label="대화">
       {detail.messages.map((message) =>
         message.role === "user" ? (
-          <p className="bubble" key={message.id}>
+          <div className="bubble" key={message.id}>
             {message.text}
-          </p>
+            {message.files?.map((file) => {
+              const path = `/api/sessions/${detail.session.id}/files/${file.id}`;
+              return (
+                <a key={file.id} className="attached" download={file.name} href={path}>
+                  {file.type.startsWith("image/") && (
+                    <img loading="lazy" src={path} alt={file.name} />
+                  )}
+                  {file.name} ↓
+                </a>
+              );
+            })}
+          </div>
         ) : (
           <article key={message.id}>
             <HStack gap="8">
@@ -191,6 +185,10 @@ export function Workspace() {
 
 function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable) => void }) {
   const [ask] = useState(createAsk);
+  const [admin, setAdmin] = useState(false);
+  const logout = useCallback(() => reset(new SignedOut()), [reset]);
+  const [files, setFiles] = useState<File[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
 
   const [id, setId] = useState<string>();
   const [snapshot, setSnapshot] = useState<Snapshot>();
@@ -211,13 +209,14 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
         if (id === undefined) {
           const { sessions } = data.overview;
           const saved = sessions.find((item) => item.id === location.hash.slice(1));
-          setId(saved?.id ?? sessions[0]?.id ?? "");
+          setId(saved?.id ?? sessions.find((item) => !item.archived)?.id ?? "");
         }
       },
       (error) => {
         if (error instanceof SignedOut || error instanceof SessionUnavailable) reset(error);
         else setLoadError("작업 세션을 불러오지 못했어요.");
       },
+      true,
     );
     watcher.current = subscription;
     window.addEventListener("focus", subscription.refresh);
@@ -243,6 +242,7 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
     );
 
   const { overview } = snapshot;
+  if (admin && overview.admin) return <Admin back={() => setAdmin(false)} logout={logout} />;
   const detail = snapshot.detail?.session.id === id ? snapshot.detail : undefined;
   const running = detail?.session.status === "running";
   const loading = Boolean(id && !detail);
@@ -260,12 +260,32 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
       setMenu(false);
       return;
     }
+    setFiles([]);
     setId(next);
     history.replaceState(history.state, "", next ? `#${next}` : location.pathname);
     setMenu(false);
     setDraft("");
     setActionError("");
     setLoadError("");
+  }
+
+  async function manage(session: string, action: SessionAction, title?: string) {
+    setBusy(true);
+    setActionError("");
+    try {
+      await request(`/api/sessions/${session}/manage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, title }),
+      });
+      if (action === "trash" && session === id) select("");
+      else await watcher.current?.refresh();
+    } catch (error) {
+      if (error instanceof SignedOut || error instanceof SessionUnavailable) reset(error);
+      else setActionError(error instanceof Error ? error.message : "작업에 실패했어요.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function decide(action: IssueAction, choices?: Choice[]) {
@@ -314,7 +334,13 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
       if (running) await request(`/api/sessions/${session}/stop`, { method: "POST" });
       else if (retry && failed) await ask(session, failed.text, failed.id);
       else {
-        await ask(session, continuation ?? draft.trim());
+        await ask(
+          session,
+          continuation ?? draft.trim(),
+          undefined,
+          continuation ? undefined : files,
+        );
+        setFiles([]);
         setDraft("");
       }
     } catch (error) {
@@ -353,24 +379,21 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
         <Button fullWidth disabled={busy} onClick={() => select("")}>
           <Icon name="plus" />새 작업 세션
         </Button>
-        <nav aria-label="작업 세션">
-          <h2>내 작업 세션</h2>
-          {overview.sessions.length === 0 && <small>아직 작업 세션이 없어요.</small>}
-          {overview.sessions.map((item) => (
-            <button
-              className="session"
-              type="button"
-              key={item.id}
-              disabled={busy}
-              aria-current={item.id === id ? "page" : undefined}
-              onClick={() => select(item.id)}
-            >
-              <span>{item.title}</span>
-              <State status={item.status} />
-            </button>
-          ))}
-        </nav>
+        <Library sessions={overview.sessions} id={id} busy={busy} manage={manage} select={select} />
         <footer>
+          <Alerts sessions={overview.sessions} login={overview.login} />
+          {overview.admin && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setAdmin(true);
+                setMenu(false);
+              }}
+            >
+              관리자 대시보드
+            </Button>
+          )}
           <HStack justify="between">
             <span>내 작업</span>
             <strong>{overview.running} / 2 실행 중</strong>
@@ -404,6 +427,14 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
           <h1>{detail?.session.title ?? (loading ? "작업 세션" : "새 작업 세션")}</h1>
           {detail && <State status={detail.session.status} />}
           {overview.preview && <Tag tone="warning">미리보기 · 모의 실행</Tag>}
+          {detail && (
+            <SessionOptions
+              key={detail.session.id}
+              session={detail.session}
+              manage={manage}
+              busy={busy}
+            />
+          )}
         </header>
         {latest?.issue?.state === "ready" && (
           <div className="reviewJump">
@@ -481,12 +512,57 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
           {(loadError || actionError || (!running && limit)) && (
             <p role="alert">{loadError || actionError || limit}</p>
           )}
+          <div className="issueRow">
+            <input
+              type="file"
+              multiple
+              hidden
+              ref={picker}
+              accept="image/png,image/jpeg,image/webp,.txt,.md,.log,.csv,.json,.yaml,.yml,.ts,.js,.py,.css,.html"
+              onChange={(e) => {
+                const selected = [...files, ...Array.from(e.target.files ?? [])];
+                e.target.value = "";
+                if (
+                  selected.length > 4 ||
+                  selected.reduce((sum, f) => sum + f.size, 0) > 4194304 ||
+                  selected.some((f) => f.size > 2097152)
+                ) {
+                  setActionError("파일당 2MB, 최대 4개, 합계 4MB까지 첨부해 주세요.");
+                  return;
+                }
+                setFiles(selected);
+                setActionError("");
+              }}
+            />
+            {files.map((f, index) => (
+              <button
+                key={String(index) + f.name}
+                type="button"
+                disabled={busy}
+                aria-label={`${f.name} 첨부 해제`}
+                onClick={() => setFiles(files.filter((_, i) => i !== index))}
+              >
+                {f.name} ×
+              </button>
+            ))}
+          </div>
           <form
             onSubmit={(event) => {
               event.preventDefault();
               void submit();
             }}
           >
+            {!running && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={busy || blocked || loading}
+                onClick={() => picker.current?.click()}
+              >
+                첨부
+              </Button>
+            )}
             <textarea
               aria-label="질문"
               placeholder={

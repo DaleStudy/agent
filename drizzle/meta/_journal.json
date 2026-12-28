@@ -15,6 +15,13 @@
       "when": 1798424457343,
       "tag": "0001_young_green_goblin",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798427870924,
+      "tag": "0002_amused_slyde",
+      "breakpoints": true
     }
   ]
 }

@@ -206,3 +206,82 @@ it("retains only the known planning cost if later GitHub reads fail", async () =
   ).rejects.toThrow();
   expect(settle).toHaveBeenLastCalledWith(13);
 });
+
+it("sends an image and log to the model and reports real tool counts without retaining content in metrics", async () => {
+  github();
+  const { metrics } = await import("../src/server/metrics");
+  const counters = metrics();
+  const run = vi
+    .fn()
+    .mockResolvedValueOnce(completion('[{"repo":"coffee","terms":["matcher"]}]', 10))
+    .mockResolvedValueOnce(completion("답변", 15));
+  await research(
+    { run } as unknown as Ai,
+    [question],
+    vi.fn(),
+    signal,
+    undefined,
+    false,
+    undefined,
+    { images: ["data:image/png;base64,AAAA"], text: "오류 123" },
+    counters,
+  );
+  const content = run.mock.calls[1][1].messages[1].content;
+  expect(content[0].text).toContain("오류 123");
+  expect(content[1]).toEqual({
+    type: "image_url",
+    image_url: { url: "data:image/png;base64,AAAA" },
+  });
+  expect(counters).toMatchObject({ kind: "저장소 조사", repo: "coffee", ai: 2, aiErrors: 0 });
+  expect(counters.github).toBeGreaterThan(1);
+  expect(JSON.stringify(counters)).not.toContain("오류 123");
+});
+
+it("finds an older issue and its discussion on a follow-up when anonymous catalog reads are exhausted", async () => {
+  const repo = { ...catalog[0], default_branch: "main", name: "daleui" };
+  const read = vi.fn(async (url: string) => {
+    const request = new URL(url);
+    if (
+      request.pathname === "/search/issues" &&
+      request.searchParams.get("q")?.includes("repo:DaleStudy/daleui is:issue") &&
+      request.searchParams.get("q")?.includes("Base")
+    )
+      return Response.json({
+        items: [
+          {
+            number: 349,
+            title: "Headless 컴포넌트 라이브러리",
+            body: "Base UI와 대안을 조사해주세요.",
+            comments: 1,
+          },
+        ],
+      });
+    if (request.pathname.endsWith("/issues/349/comments"))
+      return Response.json([{ body: "Ark UI 전환 검토" }]);
+    return new Response(null, { status: 403, headers: { "x-ratelimit-remaining": "0" } });
+  });
+  vi.stubGlobal("fetch", read);
+  const run = vi
+    .fn()
+    .mockResolvedValueOnce(completion('[{"repo":"daleui","search":["Base","UI"]}]', 8))
+    .mockResolvedValueOnce(completion("비교 [1]", 3));
+  const messages = [
+    "달레 UI의 테크 스택을 알려줘.",
+    "왜 BaseUI가 아니라 ArcUI를 쓰는 거야?",
+    "조사했던 이슈가 같은 게 있을 것 같은데?",
+  ].map((text) => ({ ...question, text }));
+  const result = await research(
+    { run } as unknown as Ai,
+    messages,
+    vi.fn(),
+    signal,
+    undefined,
+    true,
+    undefined,
+    undefined,
+    undefined,
+    [repo],
+  );
+  expect(result.sources[0]?.url).toBe("https://github.com/DaleStudy/daleui/issues/349");
+  expect(run.mock.calls[1][1].messages[1].content).toContain("Ark UI 전환 검토");
+});

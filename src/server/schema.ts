@@ -1,11 +1,15 @@
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
-import type { IssueProposal, Source } from "../protocol";
+import type { Attachment, IssueProposal, Metrics, Source } from "../protocol";
 
 export const sessions = sqliteTable(
   "sessions",
   {
     id: text().primaryKey(),
     owner: text().notNull(),
+    title: text(),
+    login: text(),
+    archived: integer({ mode: "boolean" }).notNull().default(false),
+    deleted: integer(),
     created: integer().notNull(),
   },
   (t) => [index("sessions_owner").on(t.owner)],
@@ -21,6 +25,8 @@ export const jobs = sqliteTable(
     id: text().notNull(),
     question: text().notNull(),
     answer: text(),
+    files: text({ mode: "json" }).$type<Attachment[]>(),
+    metrics: text({ mode: "json" }).$type<Metrics>(),
     issue: text({ mode: "json" }).$type<IssueProposal>(),
     sources: text({ mode: "json" }).$type<Source[]>(),
     status: text({ enum: ["running", "completed", "stopped", "failed"] }).notNull(),
@@ -34,4 +40,35 @@ export const jobs = sqliteTable(
     index("daily").on(t.started),
     index("active").on(t.status, t.started),
   ],
+);
+
+export const audit = sqliteTable("audit", {
+  seq: integer().primaryKey({ autoIncrement: true }),
+  actor: text().notNull(),
+  target: text()
+    .notNull()
+    .references(() => sessions.id, { onDelete: "cascade" }),
+  at: integer().notNull(),
+  reason: text().notNull(),
+  action: text().notNull(),
+});
+export const totals = sqliteTable(
+  "totals",
+  {
+    month: text().notNull(),
+    kind: text().notNull(),
+    repo: text().notNull(),
+    status: text().notNull(),
+    count: integer().notNull(),
+    neurons: integer().notNull(),
+    elapsed: integer().notNull(),
+    sandbox: integer().notNull(),
+    ai: integer().notNull(),
+    aiErrors: integer().notNull(),
+    github: integer().notNull(),
+    githubErrors: integer().notNull(),
+    commands: integer().notNull(),
+    commandErrors: integer().notNull(),
+  },
+  (t) => [uniqueIndex("monthly").on(t.month, t.kind, t.repo, t.status)],
 );

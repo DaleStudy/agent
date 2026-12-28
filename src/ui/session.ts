@@ -1,4 +1,4 @@
-import { type Detail, MAX_NEURONS, type Overview } from "../protocol";
+import { type Detail, MAX_NEURONS, type Overview, type Session } from "../protocol";
 
 export type Snapshot = { overview: Overview; detail?: Detail };
 export class SignedOut extends Error {}
@@ -20,6 +20,7 @@ export function watchSession(
   id: string | undefined,
   receive: (data: Snapshot) => void,
   fail: (error: unknown) => void,
+  includeArchived = false,
 ) {
   const base = "/api/sessions";
   const path = `${base}/${id}`;
@@ -40,7 +41,7 @@ export function watchSession(
     const { signal } = current;
     try {
       const [overview, detail] = await Promise.all([
-        request<Overview>(base, { signal }),
+        request<Overview>(includeArchived ? `${base}?folder=all` : base, { signal }),
         id ? request<Detail>(path, { signal }) : undefined,
       ]);
       if (signal.aborted) return;
@@ -78,20 +79,32 @@ export function watchSession(
 }
 
 export function createAsk() {
-  let pending: { session: string; text: string; retryOf?: string; id: string } | undefined;
-  return async (session: string, text: string, retryOf?: string) => {
+  let pending:
+    | { session: string; text: string; retryOf?: string; files?: File[]; id: string }
+    | undefined;
+  return async (session: string, text: string, retryOf?: string, files?: File[]) => {
     if (
       !pending ||
       pending.session !== session ||
       pending.text !== text ||
-      pending.retryOf !== retryOf
+      pending.retryOf !== retryOf ||
+      pending.files !== files
     )
-      pending = { session, text, retryOf, id: crypto.randomUUID() };
-    await request(`/api/sessions/${session}/ask`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: pending.id, text }),
-    });
+      pending = { session, text, retryOf, files, id: crypto.randomUUID() };
+    const form = new FormData();
+    form.set("text", text);
+    form.set("id", pending.id);
+    for (const file of files ?? []) form.append("files", file);
+    await request(
+      `/api/sessions/${session}/ask`,
+      files?.length
+        ? { method: "POST", body: form }
+        : {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: pending.id, text, retryOf }),
+          },
+    );
     pending = undefined;
   };
 }
@@ -100,4 +113,21 @@ export function quotaMessage(running: number, neurons: number) {
   if (10000 - neurons < MAX_NEURONS)
     return `새 작업에는 ${MAX_NEURONS.toLocaleString("ko-KR")} Neurons가 필요해요. 오늘 조직의 남은 사용량이 부족해요.`;
   return running >= 2 ? "동시에 두 작업까지 실행할 수 있어요." : "";
+}
+
+export function notifications(send: (id: string, status: "waiting" | "completed") => void) {
+  let prior = new Map<string, Session["status"]>();
+  return (sessions: Session[], enabled: boolean) => {
+    for (const { id, status } of sessions) {
+      const before = prior.get(id);
+      if (
+        enabled &&
+        before &&
+        before !== status &&
+        (status === "waiting" || status === "completed")
+      )
+        send(id, status);
+    }
+    prior = new Map(sessions.map((s) => [s.id, s.status]));
+  };
 }

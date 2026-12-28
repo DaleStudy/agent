@@ -1,5 +1,8 @@
 import { Agent, type FiberRecoveryContext } from "agents";
 import { MAX_NEURONS } from "../protocol";
+import type { PublicRepo } from "./auth";
+import { fileKey, materials, type Upload } from "./files";
+import { classify, metrics, titleFor } from "./metrics";
 import { research } from "./research";
 import type { Sandbox } from "./sandbox";
 import { Store } from "./store";
@@ -40,8 +43,20 @@ export class ResearchSession extends Agent<{
       (row) => row.label,
     );
   }
-  async ask(owner: string, id: string, text: string) {
-    const status = await this.store.start(owner, this.name, id, text, MAX_NEURONS);
+  async ask(
+    owner: string,
+    id: string,
+    text: string,
+    uploads: Upload[] = [],
+    retryOf?: string,
+    catalog?: PublicRepo[],
+  ) {
+    const previous = retryOf ? (await this.store.messages(this.name)).at(-1) : undefined;
+    const files =
+      previous?.id === retryOf && previous?.role === "user" && previous.text === text
+        ? previous.files
+        : uploads.map((f) => f.meta);
+    const status = await this.store.start(owner, this.name, id, text, MAX_NEURONS, files);
     if (status !== "started") return status;
     const controller = new AbortController();
     this.active = controller;
@@ -49,9 +64,28 @@ export class ResearchSession extends Agent<{
     this.ctx.waitUntil(
       this.runFiber(id, async ({ signal }) => {
         let neurons = 0;
+        const stats = metrics();
+        const started = Date.now();
         const combined = AbortSignal.any([controller.signal, signal, AbortSignal.timeout(180000)]);
         try {
+          for (const { meta, bytes } of uploads) {
+            await this.env.PATCHES.put(fileKey(this.name, meta.id), bytes, {
+              httpMetadata: { contentType: meta.type },
+            });
+          }
           const messages = await this.store.messages(this.name);
+          const boundary = messages.findLastIndex(
+            (m) =>
+              m.role === "assistant" &&
+              (!m.issue ||
+                !["draft", "choose", "missing", "duplicate", "ready"].includes(m.issue.state)),
+          );
+          const refs = files?.length
+            ? files
+            : messages.slice(boundary + 1, -1).findLast((m) => m.files?.length)?.files;
+          const attachments = refs?.length
+            ? await materials(this.env.PATCHES, this.name, refs)
+            : undefined;
           const answer = await research(
             this.env.AI,
             messages,
@@ -64,19 +98,64 @@ export class ResearchSession extends Agent<{
             {
               session: this.name,
               bucket: this.env.PATCHES,
-              open: () => this.env.SANDBOX.getByName(`${this.name}/${id}/${crypto.randomUUID()}`),
+              open: () => {
+                const sandbox = this.env.SANDBOX.getByName(
+                  `${this.name}/${id}/${crypto.randomUUID()}`,
+                );
+                const begin = Date.now();
+                return {
+                  async run(input: string) {
+                    stats.commands++;
+                    try {
+                      const output = await sandbox.run(input);
+                      const result = JSON.parse(output);
+                      if (result.error || result.passed === false) stats.commandErrors++;
+                      return output;
+                    } catch (error) {
+                      stats.commandErrors++;
+                      throw error;
+                    }
+                  },
+                  async close() {
+                    stats.sandbox += Date.now() - begin;
+                    await sandbox.close();
+                  },
+                };
+              },
               record: (sha, patch, elapsed) => {
                 this
                   .sql`insert into patches(job,sha,patch,elapsed) values (${id},${sha},${patch},${elapsed})`;
               },
             },
+            attachments,
+            stats,
+            catalog,
           );
           combined.throwIfAborted();
-          await this.store.finish(this.name, id, "completed", answer);
+          classify(stats, answer.issue);
+          neurons = answer.neurons;
+          if (messages.length === 1 && this.env.AI && neurons < MAX_NEURONS - 50) {
+            const generated = await titleFor(this.env.AI, text, combined, stats);
+            if (generated?.title) await this.store.autoTitle(this.name, generated.title);
+            if (generated)
+              neurons =
+                generated.cost === undefined ? MAX_NEURONS : Math.ceil(neurons + generated.cost);
+          }
+          combined.throwIfAborted();
+          stats.elapsed = Date.now() - started;
+          await this.store.finish(this.name, id, "completed", {
+            ...answer,
+            neurons,
+            metrics: stats,
+          });
           this.record(id, "답변 완료");
         } catch (error) {
           const stopped = controller.signal.aborted;
-          await this.store.finish(this.name, id, stopped ? "stopped" : "failed", { neurons });
+          stats.elapsed = Date.now() - started;
+          await this.store.finish(this.name, id, stopped ? "stopped" : "failed", {
+            neurons,
+            metrics: stats,
+          });
           const reason = error instanceof TaskError ? error.message : "조사 실패";
           this.record(id, stopped ? "조사 중단" : reason);
         } finally {

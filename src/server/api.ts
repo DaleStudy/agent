@@ -1,6 +1,8 @@
 import { getAgentByName } from "agents";
+import { z } from "zod";
 import type { IssueProposal } from "../protocol";
-import { type AuthEnv, authenticate, authRoute, issueToken } from "./auth";
+import { type AuthEnv, authenticate, authRoute, type Identity, issueToken } from "./auth";
+import { fileKey, type Upload, uploads } from "./files";
 import { publish } from "./issue-publish";
 import { decideChanges } from "./manage-review";
 import { decidePull } from "./pull-publish";
@@ -17,17 +19,31 @@ export type Bindings = Resources &
   ((AuthEnv & { PREVIEW?: undefined }) | { PREVIEW: "true"; LOGIN: Fetcher });
 
 async function identity(request: Request, env: Bindings) {
-  if (env.PREVIEW !== "true") return authenticate(request, env);
-  const response = await env.LOGIN.fetch(new URL("/identity", request.url), {
-    headers: { Cookie: request.headers.get("cookie") ?? "" },
-    redirect: "manual",
-  });
-  return response.ok ? response.json<{ id: string; login: string }>() : null;
+  const { pathname } = new URL(request.url);
+  const role =
+    (request.method === "GET" && pathname === "/api/sessions") || pathname.startsWith("/api/admin");
+  const catalog = request.method === "POST" && pathname.endsWith("/ask");
+  if (env.PREVIEW !== "true") return authenticate(request, env, role, catalog);
+  const response = await env.LOGIN.fetch(
+    new URL(role ? "/identity?role=1" : catalog ? "/identity?catalog=1" : "/identity", request.url),
+    {
+      headers: { Cookie: request.headers.get("cookie") ?? "" },
+      redirect: "manual",
+    },
+  );
+  return response.ok ? response.json<Identity>() : null;
 }
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 const error = (status: number, message: string) => json({ error: message }, status);
 const notFound = () => error(404, "세션을 찾을 수 없어요.");
+function failureMessage(last?: string) {
+  if (last === "GitHub 공개 조회 한도 소진")
+    return "GitHub 공개 조회 한도를 다 썼어요. 잠시 후 다시 시도해 주세요.";
+  if (last?.startsWith("GitHub 연결 실패") || last?.startsWith("GitHub 조회 실패"))
+    return `${last}. 잠시 후 다시 시도해 주세요.`;
+  return "작업에 실패했어요. 다시 질문해 주세요.";
+}
 export async function api(request: Request, env: Bindings): Promise<Response> {
   const { origin, pathname } = new URL(request.url);
   const post = request.method === "POST";
@@ -42,15 +58,82 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
   if (!user) return error(401, "로그인이 필요합니다.");
   const owner = user.id;
   const store = new Store(env.DB);
-  if (pathname === "/api/sessions") {
-    if (post) return json(await store.create(owner), 201);
-    if (request.method !== "GET") return notFound();
-    const [sessions, usage] = await Promise.all([store.list(owner), store.usage(owner)]);
-    return json({ login: user.login, sessions, ...usage, preview: env.PREVIEW === "true" });
+  if (pathname.startsWith("/api/admin")) {
+    if (!user.admin) return error(403, "관리자 권한이 필요합니다.");
+    if (pathname === "/api/admin" && request.method === "GET") return json(await store.dashboard());
+    const target = pathname.match(/^\/api\/admin\/([a-f0-9-]{36})\/(inspect|stop)$/);
+    if (!target || !post) return notFound();
+    const input = z
+      .object({ reason: z.string().trim().min(1).max(300) })
+      .safeParse(await request.json().catch(() => null));
+    if (!input.success) return error(400, "사유를 입력해 주세요.");
+    const [, id, action] = target;
+    const session = await store.inspect(user.login, id, action, input.data.reason);
+    if (!session) return notFound();
+    const agent = await getAgentByName(env.SESSIONS, id);
+    if (action === "stop") {
+      await agent.stop();
+      return new Response(null, { status: 202 });
+    }
+    return json({
+      session,
+      messages: await store.messages(id),
+      steps: await agent.steps(),
+      error: null,
+    });
   }
-  const match = pathname.match(/^\/api\/sessions\/([a-f0-9-]{36})(?:\/(ask|stop|events|issue))?$/);
+  if (pathname === "/api/sessions") {
+    if (post) return json(await store.create(owner, user.login), 201);
+    if (request.method !== "GET") return notFound();
+    const params = new URL(request.url).searchParams;
+    const folder = z
+      .enum(["inbox", "archive", "trash", "all"])
+      .safeParse(params.get("folder")).data;
+    const [sessions, usage] = await Promise.all([
+      store.list(owner, folder, params.get("q")?.trim().slice(0, 120)),
+      store.usage(owner),
+    ]);
+    return json({
+      login: user.login,
+      admin: user.admin === true,
+      sessions,
+      ...usage,
+      preview: env.PREVIEW === "true",
+    });
+  }
+  const file = pathname.match(/^\/api\/sessions\/([a-f0-9-]{36})\/files\/([a-f0-9-]{36})$/);
+  if (file && request.method === "GET") {
+    if (!(await store.owned(owner, file[1]))) return notFound();
+    const object = await env.PATCHES.get(fileKey(file[1], file[2]));
+    if (!object) return notFound();
+    return new Response(object.body, {
+      headers: {
+        "Content-Type": object.httpMetadata?.contentType ?? "application/octet-stream",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Content-Disposition": "inline",
+      },
+    });
+  }
+  const match = pathname.match(
+    /^\/api\/sessions\/([a-f0-9-]{36})(?:\/(ask|stop|events|issue|manage))?$/,
+  );
   if (!match) return notFound();
   const [, id, action] = match;
+  if (post && action === "manage") {
+    const input = z
+      .object({
+        action: z.enum(["rename", "archive", "unarchive", "trash", "restore"]),
+        title: z.string().trim().min(1).max(100).optional(),
+      })
+      .safeParse(await request.json().catch(() => null));
+    if (!input.success || (input.data.action === "rename" && !input.data.title))
+      return error(400, "작업과 제목을 확인해 주세요.");
+    if (!(await store.update(owner, id, input.data.action, input.data.title)))
+      return error(409, "작업 상태나 복원 기한을 확인해 주세요.");
+    return new Response(null, { status: 202 });
+  }
   const session = await store.owned(owner, id);
   if (!session) return notFound();
   const agent = await getAgentByName(env.SESSIONS, id);
@@ -60,7 +143,7 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
       session,
       messages,
       steps,
-      error: session.status === "failed" ? "작업에 실패했어요. 다시 질문해 주세요." : null,
+      error: session.status === "failed" ? failureMessage(steps.at(-1)) : null,
     });
   }
   if (request.method === "GET" && action === "events" && socket) {
@@ -134,7 +217,14 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
     }
   } else if (action === "stop") await agent.stop();
   else if (action === "ask") {
-    const body = await request.json<{ id?: unknown; text?: unknown }>().catch(() => null);
+    const body = request.headers.get("content-type")?.startsWith("multipart/form-data")
+      ? await uploads(request).catch(() => null)
+      : await request.json<{ id?: unknown; text?: unknown; retryOf?: unknown }>().catch(() => null);
+    if (!body)
+      return error(
+        400,
+        "PNG, JPEG, WebP 또는 UTF-8 텍스트 파일을 최대 4개, 총 4MB까지 첨부해 주세요.",
+      );
     if (
       typeof body?.id !== "string" ||
       !/^[a-f0-9-]{36}$/.test(body.id) ||
@@ -143,7 +233,13 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
       new TextEncoder().encode(body.text).length > 4000
     )
       return error(400, "질문은 UTF-8 기준 4,000바이트 이내로 입력해 주세요.");
-    const result = await agent.ask(owner, body.id, body.text.trim());
+    const files: Upload[] =
+      "files" in body && request.headers.get("content-type")?.startsWith("multipart/form-data")
+        ? (body.files as Upload[])
+        : [];
+    const retryOf =
+      "retryOf" in body && typeof body.retryOf === "string" ? body.retryOf : undefined;
+    const result = await agent.ask(owner, body.id, body.text.trim(), files, retryOf, user.catalog);
     if (result === "limit")
       return error(429, "동시 실행 한도에 도달했거나 오늘 남은 사용량이 부족해요.");
     if (result === "busy") return error(409, "이 세션에서 이미 조사 중이에요.");
