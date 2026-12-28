@@ -1,0 +1,51 @@
+# DaleStudy Agent
+
+달레 스터디 운영진이 공개 저장소에 관해 질문하고 근거를 확인하는 웹 앱이다. [제품 설계](docs/README.md)와 [기술 스택](docs/stack.md)에 첫 버전 전체 범위를 정리했다.
+
+M1은 읽기 전용이다. 예를 들어 “커피챗은 어떻게 매칭해?”라고 물으면 Agent가 공개 자료를 찾아 답하고 참고한 코드와 문서를 연결한다. 작업 중에 탭을 닫아도 같은 세션에서 답을 확인할 수 있다. GitHub에 변경을 요청하는 기능은 아직 없다.
+
+## 로컬에서 실행하기
+
+Bun으로 의존성을 설치하고 로컬 D1에 스키마를 적용한다.
+
+```sh
+bun install --frozen-lockfile
+bun run db:local
+bun run dev
+```
+
+로그인을 설정하지 않아도 로그인 화면을 열고 테스트를 실행할 수 있다. 실제 로그인은 GitHub App의 `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`과 32바이트 난수를 Base64로 인코딩한 `SESSION_SECRET`을 Worker에 제공해야 한다. 비밀 값은 파일이나 저장소에 남기지 않는다. 앱에는 조직 멤버 읽기 권한이 필요하다. 접속한 호스트의 `/auth/callback` 주소를 앱에 등록한다.
+
+`bun run dev --mode remote`는 Workers AI를 연결한다. 실제 추론에는 Cloudflare 계정 사용량이 발생한다. 기본 개발 모드에서는 원격 바인딩을 끈다.
+
+## 검증하기
+
+```sh
+bun run build
+bun run typecheck
+bun run lint
+bun run test
+bunx wrangler deploy --dry-run
+```
+
+빌드할 때 TanStack 라우트 트리를 생성한다. Vitest에서 GitHub와 모델 호출을 모의하고 Cloudflare 로컬 런타임에서 D1, 세션별 Durable Object, WebSocket을 검사한다.
+
+### PR 미리보기
+
+[PR 워크플로](.github/workflows/pr.yml)는 검사에 통과한 같은 저장소의 PR마다 별도의 Worker와 D1을 사용한다. Dependabot PR과 포크에는 배포용 비밀 값을 제공하지 않는다. GitHub의 `preview` 환경에 승인 규칙을 두고 배포 전에 PR 코드와 워크플로를 검토한다.
+
+| 구분 | 설정 |
+| --- | --- |
+| 저장소 변수 | `WORKERS_SUBDOMAIN`을 마지막에 등록하면 다음 PR 검사부터 미리보기를 배포한다. 이 값이 없으면 코드 검사만 실행한다. |
+| 미리보기 환경 변수 | `CLOUDFLARE_ACCOUNT_ID`, `PREVIEW_CLIENT_ID` |
+| 미리보기 전용 Actions 비밀 값 | `CLOUDFLARE_API_TOKEN`, `PREVIEW_CLIENT_SECRET`, `PREVIEW_SESSION_SECRET` |
+| 미리보기용 GitHub App 콜백 | `https://dalestudy-agent-pr-<번호>.<WORKERS_SUBDOMAIN>.workers.dev/auth/callback` |
+
+로그인을 시험하려면 해당 PR의 콜백을 미리보기용 GitHub App에 등록한다. 앱에는 GitHub 쓰기 권한을 주지 않는다. 미리보기에서도 Workers AI 추론은 실제로 실행된다. 사용량 집계는 D1별로 분리된다. PR을 닫아도 Worker, D1, 콜백이 자동으로 삭제되지는 않는다.
+
+### 실행과 접근 범위
+
+- API 요청과 WebSocket 연결 때마다 GitHub에서 운영진 자격을 확인한다. 소유자만 대화를 읽고 작업을 요청하거나 중단할 수 있다. 관리자 열람은 이후 단계에서 감사 로그와 함께 추가한다.
+- 질문과 답변은 D1에 저장한다. 세션별 Agent에서 실행 단계를 기록하고 WebSocket으로 변경 사실만 알린다. 새로고침과 재접속 시 서버에서 목록과 대화를 다시 읽는다.
+- 한 사용자당 동시에 두 작업까지 허용한다. UTC 기준 조직 일일 한도는 10,000 Neurons다. 작업당 최대 사용량 추정치 1,500 Neurons를 먼저 예약한다. 확인된 사용량은 올림해 정산한다. 호출 전에 실패하면 전액 해제하고, 추론 비용이 불명확하면 예약량을 유지한다.
+- 익명으로 조회한 DaleStudy 공개 저장소 목록의 첫 100개 중 질문마다 최대 두 곳을 조사한다. GitHub의 익명 요청 한도에 영향을 받는다. 근거 링크는 조사 시점의 기본 브랜치를 가리킨다.

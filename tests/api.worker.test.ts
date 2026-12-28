@@ -1,0 +1,149 @@
+import { applyD1Migrations } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { beforeAll, expect, it, vi } from "vitest";
+import type { Detail, Session } from "../src/protocol";
+import { api, type Bindings } from "../src/server/api";
+import { authenticate } from "../src/server/auth";
+import { research } from "../src/server/research";
+
+vi.mock("../src/server/auth", () => ({ authenticate: vi.fn() }));
+vi.mock("../src/server/research", () => ({ research: vi.fn() }));
+const bindings = env as unknown as Bindings & {
+  MIGRATIONS: Parameters<typeof applyD1Migrations>[1];
+};
+beforeAll(() => applyD1Migrations(bindings.DB, bindings.MIGRATIONS));
+const user = { id: "42", login: "dale" };
+function call(path: string, method = "GET", body?: unknown, origin = "https://example.org") {
+  return api(
+    new Request(`https://example.org/api/sessions${path}`, {
+      method,
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+    bindings,
+  );
+}
+it("checks authentication, owner and origin before dispatch", async () => {
+  vi.mocked(authenticate).mockResolvedValue(null);
+  expect((await call("")).status).toBe(401);
+  vi.mocked(authenticate).mockResolvedValue(user);
+  expect((await call("", "POST", undefined, "https://wrong.org")).status).toBe(403);
+  const { id } = await (await call("", "POST")).json<Session>();
+  vi.mocked(authenticate).mockResolvedValue({ id: "2", login: "other" });
+  for (const [path, method] of [
+    ["", "GET"],
+    ["/events", "GET"],
+    ["/ask", "POST"],
+    ["/stop", "POST"],
+  ]) {
+    expect((await call(`/${id}${path}`, method)).status).toBe(404);
+  }
+});
+it("continues without a socket, restores the response once and preserves steps", async () => {
+  vi.mocked(authenticate).mockResolvedValue(user);
+  vi.mocked(research).mockImplementation(async (_ai, _messages, step) => {
+    step("coffee/matcher.ts 읽기");
+    return {
+      text: "답변",
+      sources: [{ title: "coffee", url: "https://github.com/DaleStudy/coffee" }],
+      neurons: 40,
+    };
+  });
+  const { id } = await (await call("", "POST")).json<Session>();
+  const question = { id: crypto.randomUUID(), text: "커피챗은 어떻게 매칭해?" };
+  const path = `/${id}`;
+  expect((await call(`${path}/ask`, "POST", question)).status).toBe(202);
+  const read = async () => (await call(path)).json<Detail>();
+  await vi.waitFor(async () => expect((await read()).session.status).toBe("completed"));
+  expect((await call(`${path}/ask`, "POST", question)).status).toBe(202);
+  const restored = await read();
+  expect(restored.messages.map((m) => m.text)).toEqual([question.text, "답변"]);
+  expect(restored.steps).toContain("coffee/matcher.ts 읽기");
+  expect(research).toHaveBeenCalledTimes(1);
+});
+
+it("emits invalidations without message text, cancels and keeps the question", async () => {
+  vi.mocked(authenticate).mockResolvedValue(user);
+  vi.mocked(research).mockImplementationOnce(async (_ai, _messages, step, signal) => {
+    step("파일 읽기");
+    await new Promise((_, reject) =>
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+    );
+    throw new Error("unexpected continuation");
+  });
+  const { id } = await (await call("", "POST")).json<Session>();
+  const url = `https://example.org/api/sessions/${id}/events`;
+  const ws = await api(
+    new Request(url, { headers: { origin: "https://example.org", upgrade: "websocket" } }),
+    bindings,
+  );
+  expect(ws.status).toBe(101);
+  const socket = ws.webSocket;
+  if (!socket) throw new Error("no websocket");
+  socket.accept();
+  const events: unknown[] = [];
+  socket.addEventListener("message", (event) => {
+    events.push(event.data);
+  });
+  const text = "비공개 질문";
+  await call(`/${id}/ask`, "POST", { id: crypto.randomUUID(), text });
+  await vi.waitFor(() => expect(events).toContain("changed"));
+  expect(events.every((value) => value === "changed")).toBe(true);
+  socket.close();
+  await call(`/${id}/stop`, "POST");
+  await vi.waitFor(async () => {
+    const detail = await (await call(`/${id}`)).json<Detail>();
+    expect(detail.session.status).toBe("stopped");
+    expect(detail.messages.map((m) => m.text)).toEqual([text]);
+  });
+});
+
+it("releases the entire reservation on failure before inference", async () => {
+  vi.mocked(authenticate).mockResolvedValue(user);
+  const usage = async () => (await (await call("")).json<{ neurons: number }>()).neurons;
+  const before = await usage();
+  vi.mocked(research).mockRejectedValueOnce(new Error("GitHub unavailable"));
+  const { id } = await (await call("", "POST")).json<Session>();
+  await call(`/${id}/ask`, "POST", { id: crypto.randomUUID(), text: "매칭" });
+  await vi.waitFor(async () =>
+    expect((await (await call(`/${id}`)).json<Detail>()).session.status).toBe("failed"),
+  );
+  expect(await usage()).toBe(before);
+});
+
+it("finishes after the last tab closes and restores the linked answer on reconnect", async () => {
+  vi.mocked(authenticate).mockResolvedValue(user);
+  const { id } = await (await call("", "POST")).json<Session>();
+  const connect = async () => {
+    const response = await api(
+      new Request(`https://example.org/api/sessions/${id}/events`, {
+        headers: { origin: "https://example.org", upgrade: "websocket" },
+      }),
+      bindings,
+    );
+    if (!response.webSocket) throw new Error("Failed to connect");
+    response.webSocket.accept();
+    return response.webSocket;
+  };
+  const first = await connect();
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const source = {
+    title: "coffee/match/matcher.ts",
+    url: "https://github.com/DaleStudy/coffee/blob/main/match/matcher.ts",
+  };
+  vi.mocked(research).mockImplementationOnce(async () => {
+    await promise;
+    return { text: "매칭 결과 [1]", sources: [source], neurons: 14 };
+  });
+  const read = async () => (await call(`/${id}`)).json<Detail>();
+  await call(`/${id}/ask`, "POST", { id: crypto.randomUUID(), text: "커피챗은 어떻게 매칭해?" });
+  expect((await read()).session.status).toBe("running");
+  first.close();
+  resolve();
+  await vi.waitFor(async () => expect((await read()).session.status).toBe("completed"));
+  const second = await connect();
+  const restored = await read();
+  expect(restored.messages).toHaveLength(2);
+  expect(restored.messages[1]).toMatchObject({ text: "매칭 결과 [1]", sources: [source] });
+  second.close();
+});

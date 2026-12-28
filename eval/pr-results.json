@@ -1,0 +1,443 @@
+[
+  {
+    "repo": "coffee",
+    "base": "c69666443d7c1ec23564a07e1e2e6df8821639d1",
+    "task": "커피챗 매칭 직후 전송하는 안내 메시지와 에티켓 문서에 https://schedule.dalestudy.com 링크를 추가해 주세요. 기존 멘션과 디스코드 이벤트 생성 안내는 유지하세요. 먼저 메시지에 링크가 포함되는지 검사하는 테스트를 추가하고 테스트를 실행해 실패를 확인한 다음 구현을 수정해서 다시 테스트하세요.",
+    "model": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+    "trace": [
+      {
+        "seconds": 1.23,
+        "neurons": 38.31818389892578,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "search",
+            "target": "에티켓|etiquette|매칭|match",
+            "outcome": 1049
+          },
+          {
+            "tool": "read",
+            "target": "AGENTS.md",
+            "outcome": 601
+          }
+        ]
+      },
+      {
+        "seconds": 1.39,
+        "neurons": 48.29781723022461,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "read",
+            "target": "match/webhook.ts",
+            "outcome": 814
+          },
+          {
+            "tool": "read",
+            "target": "match/webhook.test.ts",
+            "outcome": 793
+          },
+          {
+            "tool": "read",
+            "target": "src/content/docs/etiquette.md",
+            "outcome": 447
+          }
+        ]
+      },
+      {
+        "seconds": 1.01,
+        "neurons": 42.50944519042969,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "read",
+            "target": "match/webhook.test.ts",
+            "outcome": 764
+          },
+          {
+            "tool": "read",
+            "target": "src/content/docs/etiquette.md",
+            "outcome": 536
+          }
+        ]
+      },
+      {
+        "seconds": 1.02,
+        "neurons": 30.584714889526367,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "read",
+            "target": "match/webhook.test.ts",
+            "outcome": 703
+          },
+          {
+            "tool": "search",
+            "target": "schedule.dalestudy.com",
+            "outcome": 10
+          }
+        ]
+      },
+      {
+        "seconds": 0.79,
+        "neurons": 19.73234748840332,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "read",
+            "target": "match/webhook.test.ts",
+            "outcome": 943
+          }
+        ]
+      },
+      {
+        "seconds": 1.49,
+        "neurons": 35.21453094482422,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "replace",
+            "target": "match/webhook.test.ts",
+            "outcome": "Replaced"
+          }
+        ]
+      },
+      {
+        "seconds": 0.78,
+        "neurons": 11.151252746582031,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "test",
+            "target": null,
+            "outcome": "exit 1\nbun test v1.3.12 (700fc117)\n\nmatch/webhook.test.ts:\nDiscord에 조별 쓰레드 생성 완료\n69 | \t\t\t// 첫 번째 그룹: 초기 메시지\n70 | \t\t\texpect(calls[1].url).toContain(\"/channels/thread-1/messages\");\n71 | \t\t\tconst msg1Body = JSON.parse(calls[1].body);\n72 | \t\t\texpect(msg1Body.content).toContain(\"<@1>\");\n73 | \t\t\texpect(msg1Body.content).toContain(\"<@2>\");\n74 | \t\t\texpect(msg1Body.content).toContain(\"https://schedule.dalestudy.com\");\n                                 ^\nerror: expect(received).toContain(expected)\n\nExpected to contain: \"https://schedule.dalestudy.com\"\nReceived: \"<@1> <@2>\\n반가워요! 편하게 시간 맞춰서 커피챗 해보세요 ☕\\n서로 가능한 일정을 조율해서 디스코드에 이벤트를 생성해주세요!\"\n\n      at <anonymous> (/tmp/match/webhook.test.ts:74:29)\n(fail) createGroupThreads > 텍스트 채널 > 각 그룹마다 쓰레드를 생성하고 초기 메시지를 보낸다 [1.00ms]\nDiscord에 조별 쓰레드 생성 완료\n(pass) createGroupThreads > 텍스트 채널 > 쓰레드 이름이 100자를 초과하면 잘린다\n쓰레드 생성 실패: 403 \nDiscord에 조별 쓰레드 생성 완료\n(pass) createGroupThreads > 텍스트 채널 > 하나의 쓰레드 생성이 실패해도 나머지는 계속 진행된다\nDiscord에 조별 쓰레드 생성 완료\n(pass) createGroupThreads > 텍스트 채널 > 초기 메시지에 모든 멤버가 멘션된다\nDiscord에 조별 쓰레드 생성 완료\n(pass) createGroupThreads > 포럼 채널 > 각 그룹마다 메시지를 포함한 포스트를 생성한다\n쓰레드 생성 실패: 403 \nDiscord에 조별 쓰레드 생성 완료\n(pass) createGroupThreads > 포럼 채널 > 하나의 포스트 생성이 실패해도 나머지는 계속 진행된다 [1.00ms]\nDiscord에 조별 쓰레드 생성 완료\n(pass) createGroupThreads > 포럼 채널 > 포스트 이름이 100자를 초과하면 잘린다\n\n 6 pass\n 1 fail\n 32 expect() calls\nRan 7 tests across 1 file. [5.00ms]\n"
+          }
+        ]
+      },
+      {
+        "seconds": 2.92,
+        "neurons": 68.01052856445312,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "replace",
+            "target": "match/webhook.ts",
+            "outcome": "Replaced"
+          },
+          {
+            "tool": "replace",
+            "target": "src/content/docs/etiquette.md",
+            "outcome": "Replaced"
+          }
+        ]
+      },
+      {
+        "seconds": 0.57,
+        "neurons": 18.723249435424805,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "test",
+            "target": null,
+            "outcome": "exit 0\nbun test v1.3.12 (700fc117)\n\nmatch/webhook.test.ts:\nDiscord에 조별 쓰레드 생성 완료\n(pass) createGroupThreads > 텍스트 채널 > 각 그룹마다 쓰레드를 생성하고 초기 메시지를 보낸다\nDiscord에 조별 쓰레드 생성 완료\nDiscord에 조별 쓰레드 생성 완료\nDiscord에 조별 쓰레드 생성 완료\nDiscord에 조별 쓰레드 생성 완료\nDiscord에 조별 쓰레드 생성 완료\n(pass) createGroupThreads > 텍스트 채널 > 쓰레드 이름이 100자를 초과하면 잘린다\n쓰레드 생성 실패: 403 \n(pass) createGroupThreads > 텍스트 채널 > 하나의 쓰레드 생성이 실패해도 나머지는 계속 진행된다\n(pass) createGroupThreads > 텍스트 채널 > 초기 메시지에 모든 멤버가 멘션된다\n(pass) createGroupThreads > 포럼 채널 > 각 그룹마다 메시지를 포함한 포스트를 생성한다 [1.00ms]\n쓰레드 생성 실패: 403 \n(pass) createGroupThreads > 포럼 채널 > 하나의 포스트 생성이 실패해도 나머지는 계속 진행된다\nDiscord에 조별 쓰레드 생성 완료\n(pass) createGroupThreads > 포럼 채널 > 포스트 이름이 100자를 초과하면 잘린다\n\n 7 pass\n 0 fail\n 36 expect() calls\nRan 7 tests across 1 file. [4.00ms]\n"
+          }
+        ]
+      },
+      {
+        "seconds": 2.43,
+        "neurons": 49.73888397216797,
+        "finish": "stop",
+        "actions": [],
+        "answer": "All 7 tests pass.\n\n## 요약\n\n**TDD 순서로 진행했습니다.**\n\n1. **테스트 먼저 추가** — `match/webhook.test.ts`의 초기 메시지 검증 블록에 두 개의 단언을 추가:\n   - `https://schedule.dalestudy.com` 링크 포함 여부\n   - 기존 \"디스코드에 이벤트를 생성해주세요\" 안내 문구가 여전히 유지되는지 (회귀 방지)\n\n2. **실패 확인** — `bun test` 실행 결과 1 fail. 실제 메시지에 링크가 없어 `Expected to contain: \"https://schedule.dalestudy.com\"`로 실패하는 것을 확인했습니다.\n\n3. **구현 수정**\n   - `match/webhook.ts`의 `buildMessageContent`: 기존 멘션(`<@id>`)과 디스코드 이벤트 생성 안내는 그대로 두고, 마지막 줄에 `가능한 시간은 여기에서 확인해보세요: https://schedule.dalestudy.com` 추가.\n   - `src/content/docs/etiquette.md`: \"일정 빠르게 잡기\" 섹션에 일정 조율 페이지 링크 문단 추가 (디스코드 이벤트 생성 안내도 함께 언급).\n\n4. **재테스트** — 7 pass / 0 fail, 36 expect() calls."
+      }
+    ],
+    "check": "exit 0\nbun test v1.3.12 (700fc117)\n\nmatch/webhook.test.ts:\nDiscord에 조별 쓰레드 생성 완료\nDiscord에 조별 쓰레드 생성 완료\nDiscord에 조별 쓰레드 생성 완료\nDiscord에 조별 쓰레드 생성 완료\nDiscord에 조별 쓰레드 생성 완료\nDiscord에 조별 쓰레드 생성 완료\n(pass) createGroupThreads > 텍스트 채널 > 각 그룹마다 쓰레드를 생성하고 초기 메시지를 보낸다 [1.00ms]\n(pass) createGroupThreads > 텍스트 채널 > 쓰레드 이름이 100자를 초과하면 잘린다\n쓰레드 생성 실패: 403 \n(pass) createGroupThreads > 텍스트 채널 > 하나의 쓰레드 생성이 실패해도 나머지는 계속 진행된다\n(pass) createGroupThreads > 텍스트 채널 > 초기 메시지에 모든 멤버가 멘션된다\n(pass) createGroupThreads > 포럼 채널 > 각 그룹마다 메시지를 포함한 포스트를 생성한다\n쓰레드 생성 실패: 403 \n(pass) createGroupThreads > 포럼 채널 > 하나의 포스트 생성이 실패해도 나머지는 계속 진행된다\n(pass) createGroupThreads > 포럼 채널 > 포스트 이름이 100자를 초과하면 잘린다\n\n 7 pass\n 0 fail\n 36 expect() calls\nRan 7 tests across 1 file. [4.00ms]\nDiscord에 조별 쓰레드 생성 완료\n",
+    "diff": "--- a/match/webhook.test.ts\n+++ b/match/webhook.test.ts\n@@ -71,6 +71,8 @@\n \t\t\tconst msg1Body = JSON.parse(calls[1].body);\n \t\t\texpect(msg1Body.content).toContain(\"<@1>\");\n \t\t\texpect(msg1Body.content).toContain(\"<@2>\");\n+\t\t\texpect(msg1Body.content).toContain(\"https://schedule.dalestudy.com\");\n+\t\t\texpect(msg1Body.content).toContain(\"디스코드에 이벤트를 생성해주세요\");\n \n \t\t\t// 두 번째 그룹: 쓰레드 생성\n \t\t\texpect(calls[2].url).toContain(`/channels/${TEST_CHANNEL_ID}/threads`);\n--- a/match/webhook.ts\n+++ b/match/webhook.ts\n@@ -16,7 +16,7 @@\n \n function buildMessageContent(group: Participant[]): string {\n \tconst mentions = group.map((p) => `<@${p.id}>`).join(\" \");\n-\treturn `${mentions}\\n반가워요! 편하게 시간 맞춰서 커피챗 해보세요 ☕\\n서로 가능한 일정을 조율해서 디스코드에 이벤트를 생성해주세요!`;\n+\treturn `${mentions}\\n반가워요! 편하게 시간 맞춰서 커피챗 해보세요 ☕\\n서로 가능한 일정을 조율해서 디스코드에 이벤트를 생성해주세요!\\n가능한 시간은 여기에서 확인해보세요: https://schedule.dalestudy.com`;\n }\n \n async function isForumChannel(\n--- a/src/content/docs/etiquette.md\n+++ b/src/content/docs/etiquette.md\n@@ -19,6 +19,8 @@\n ### 일정 빠르게 잡기\n \n 매칭 후 **3일 이내에 일정을 잡는 것**을 추천합니다. 시간이 지날수록 잊어버리거나 일정이 꽉 차기 쉬워요.\n+\n+서로 가능한 시간은 [일정 조율 페이지](https://schedule.dalestudy.com)에서 확인하고, 정해진 일정은 디스코드에 이벤트를 생성해 공유해주세요.\n \n ### 시간 약속 지키기\n \n"
+  },
+  {
+    "repo": ".github",
+    "base": "ffca16fb030d66d201c76f8b1da8dbe6dc2f45e5",
+    "task": "기여 가이드의 AI 도구 사용 부분에서 달레 스터디 에이전트 스킬 설치를 권장해 주세요. https://github.com/DaleStudy/skills 링크와 npx skills add dalestudy/skills 명령을 포함해 주세요.",
+    "model": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+    "trace": [
+      {
+        "seconds": 1.32,
+        "neurons": 30.081819534301758,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "search",
+            "target": "AI|에이전트|agent|Claude|Copilot",
+            "outcome": 1099
+          },
+          {
+            "tool": "read",
+            "target": "CONTRIBUTING.md",
+            "outcome": 520
+          }
+        ]
+      },
+      {
+        "seconds": 0.98,
+        "neurons": 37.241455078125,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "read",
+            "target": "CONTRIBUTING.md",
+            "outcome": 764
+          }
+        ]
+      },
+      {
+        "seconds": 0.71,
+        "neurons": 23.625810623168945,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "read",
+            "target": "CONTRIBUTING.md",
+            "outcome": 840
+          }
+        ]
+      },
+      {
+        "seconds": 2.8,
+        "neurons": 58.63090133666992,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "replace",
+            "target": "CONTRIBUTING.md",
+            "outcome": "Replaced"
+          }
+        ]
+      },
+      {
+        "seconds": 0.71,
+        "neurons": 14.708714485168457,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "test",
+            "target": null,
+            "outcome": "PASS"
+          }
+        ]
+      },
+      {
+        "seconds": 0.62,
+        "neurons": 11.045440673828125,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "read",
+            "target": "CONTRIBUTING.md",
+            "outcome": 647
+          }
+        ]
+      },
+      {
+        "seconds": 1.77,
+        "neurons": 35.51671600341797,
+        "finish": "stop",
+        "actions": [],
+        "answer": "`CONTRIBUTING.md`의 \"AI 도구 사용에 대하여\" 섹션 끝에 항목을 추가했습니다.\n\n- 굵은 소제목 **\"달레 스터디 에이전트 스킬 설치를 권장합니다\"** — 기존 섹션의 다른 항목들과 같은 형식\n- [달레 스터디 스킬](https://github.com/DaleStudy/skills) 링크\n- `npx skills add dalestudy/skills` 설치 명령 (bash 코드 블록)\n- 기존 섹션의 톤에 맞춰, 스킬을 설치해도 검증과 판단은 제출자 몫이라는 한 줄을 덧붙여 \"직접 실행해 보고 제출해 주세요\" 원칙과 충돌하지 않도록 했습니다\n\n`test` 체크는 통과했습니다."
+      }
+    ],
+    "check": "PASS",
+    "diff": "--- a/CONTRIBUTING.md\n+++ b/CONTRIBUTING.md\n@@ -116,6 +116,16 @@\n \n AI에게 답을 얻지 못했다면 디스코드에 물어보세요. \"AI한테 물어봤는데 이해가 안 돼요\"도 좋은 질문입니다. 사람에게 물어보는 것을 부끄러워하지 않으셨으면 합니다.\n \n+**달레 스터디 에이전트 스킬 설치를 권장합니다**\n+\n+AI 도구를 쓴다면 [달레 스터디 스킬](https://github.com/DaleStudy/skills)을 함께 설치해 주세요. 이 저장소들의 규칙과 컨벤션을 AI가 미리 알고 있으면, 규칙을 어기는 코드가 나오는 일이 줄어듭니다.\n+\n+```bash\n+npx skills add dalestudy/skills\n+```\n+\n+설치해도 검증과 판단은 여전히 제출하는 분의 몫입니다. 스킬은 AI를 더 나은 출발점에 세워줄 뿐입니다.\n+\n ## 비동기로 일합니다\n \n 구성원들이 서로 다른 시간대에 살고 있어서, 기본은 깃허브와 디스코드를 통한 비동기 소통입니다.\n"
+  },
+  {
+    "repo": "dalestudy.com",
+    "base": "75fcf7ec9bd5e9e96211941f3d4262d67a5514b0",
+    "task": "홈페이지의 LinkedIn 팔로워를 1,000+로, 리트코드 Blind 75 프로그램 기간을 소개와 상세 설명 모두 16주로 고쳐주세요. 한국어와 영어 모두 변경하되 후기 인용문은 그대로 두세요.",
+    "model": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+    "trace": [
+      {
+        "seconds": 1.1,
+        "neurons": 35.099998474121094,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "search",
+            "target": "LinkedIn|팔로워|follower",
+            "outcome": 1285
+          },
+          {
+            "tool": "search",
+            "target": "Blind 75|Blind75|리트코드|LeetCode",
+            "outcome": 1193
+          }
+        ]
+      },
+      {
+        "seconds": 0.93,
+        "neurons": 33.07963562011719,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "search",
+            "target": "16주|16 weeks|12주|12 weeks|weeks|주",
+            "outcome": 1692
+          },
+          {
+            "tool": "search",
+            "target": "Blind",
+            "outcome": 1700
+          }
+        ]
+      },
+      {
+        "seconds": 1.18,
+        "neurons": 50.968360900878906,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "read",
+            "target": "src/i18n/ko.ts",
+            "outcome": 885
+          },
+          {
+            "tool": "read",
+            "target": "src/i18n/ko.ts",
+            "outcome": 805
+          }
+        ]
+      },
+      {
+        "seconds": 1.3,
+        "neurons": 35.91817092895508,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "read",
+            "target": "src/i18n/en.ts",
+            "outcome": 612
+          },
+          {
+            "tool": "read",
+            "target": "src/i18n/en.ts",
+            "outcome": 598
+          }
+        ]
+      },
+      {
+        "seconds": 1.48,
+        "neurons": 28.65380096435547,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "read",
+            "target": "src/i18n/ko.ts",
+            "outcome": 730
+          },
+          {
+            "tool": "read",
+            "target": "src/i18n/en.ts",
+            "outcome": 1106
+          }
+        ]
+      },
+      {
+        "seconds": 1.5,
+        "neurons": 47.81016159057617,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "replace",
+            "target": "src/i18n/ko.ts",
+            "outcome": "Replaced"
+          },
+          {
+            "tool": "replace",
+            "target": "src/i18n/en.ts",
+            "outcome": "Replaced"
+          }
+        ]
+      },
+      {
+        "seconds": 2.74,
+        "neurons": 64.26543426513672,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "replace",
+            "target": "src/i18n/ko.ts",
+            "outcome": "Replaced"
+          },
+          {
+            "tool": "replace",
+            "target": "src/i18n/ko.ts",
+            "outcome": "Replaced"
+          },
+          {
+            "tool": "replace",
+            "target": "src/i18n/en.ts",
+            "outcome": "Replaced"
+          },
+          {
+            "tool": "replace",
+            "target": "src/i18n/en.ts",
+            "outcome": "Replaced"
+          }
+        ]
+      },
+      {
+        "seconds": 0.78,
+        "neurons": 13.62215518951416,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "search",
+            "target": "15주|15 weeks|900\\+",
+            "outcome": 233
+          },
+          {
+            "tool": "test",
+            "target": null,
+            "outcome": "exit 0\nPASS\n"
+          }
+        ]
+      },
+      {
+        "seconds": 1.24,
+        "neurons": 25.5479736328125,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "read",
+            "target": "src/i18n/ko.ts",
+            "outcome": 452
+          },
+          {
+            "tool": "read",
+            "target": "src/i18n/ko.ts",
+            "outcome": 686
+          }
+        ]
+      },
+      {
+        "seconds": 1.03,
+        "neurons": 26.384700775146484,
+        "finish": "tool_calls",
+        "actions": [
+          {
+            "tool": "search",
+            "target": "15 weeks|15-week|fifteen weeks",
+            "outcome": 343
+          }
+        ]
+      },
+      {
+        "seconds": 3.22,
+        "neurons": 46.682151794433594,
+        "finish": "stop",
+        "actions": [],
+        "answer": "Those two are the English translation of the same review quote, so they stay untouched too.\n\n## Summary\n\n**LinkedIn followers → 1,000+** (both locales):\n- `src/i18n/ko.ts:33` — `\"900+\"` → `\"1,000+\"` (label `LinkedIn 팔로워`)\n- `src/i18n/en.ts:33` — `\"900+\"` → `\"1,000+\"` (label `LinkedIn followers`)\n\n**LeetCode Blind 75 duration → 16 weeks** (both locales, intro + detail):\n- `src/i18n/ko.ts:339` — program card `fullDesc`: 15주 → 16주\n- `src/i18n/ko.ts:407` — program detail `overview`: 15주 → 16주\n- `src/i18n/en.ts:345` — program card `fullDesc`: \"over 15 weeks\" → \"over 16 weeks\"\n- `src/i18n/en.ts:413` — program detail `overview`: \"Over 15 weeks\" → \"Over 16 weeks\"\n\n**Left unchanged (review quotes, as requested):**\n- `src/i18n/ko.ts:262` and `:433` — Ju Hwijung's quote containing \"15주간\"\n- `src/i18n/en.ts:268` and `:449` — the English version of that same quote (\"15-week\")\n\nNote: the program card `desc` lines (`ko.ts:337`, `en.ts:343`) never mentioned a duration, so no change was needed there. Tests pass (`exit 0`)."
+      }
+    ],
+    "check": "exit 0\nPASS\n",
+    "diff": "--- a/src/i18n/en.ts\n+++ b/src/i18n/en.ts\n@@ -30,7 +30,7 @@\n     stats: [\n       { value: \"1,500+\", label: \"Discord members\" },\n       { value: \"400+\", label: \"GitHub members\" },\n-      { value: \"900+\", label: \"LinkedIn followers\" },\n+      { value: \"1,000+\", label: \"LinkedIn followers\" },\n       { value: \"300+\", label: \"GitHub stars\" },\n     ],\n     activities: [\n@@ -342,7 +342,7 @@\n         title: \"LeetCode Study\",\n         desc: \"A study group solving the Blind 75 for coding interviews, with PR-driven code reviews.\",\n         fullDesc:\n-          \"Prepare for coding interviews by solving the Blind 75 together over 15 weeks. Submit solutions as GitHub PRs, review each other, and stay motivated with the leaderboard, earning a certificate on completion.\",\n+          \"Prepare for coding interviews by solving the Blind 75 together over 16 weeks. Submit solutions as GitHub PRs, review each other, and stay motivated with the leaderboard, earning a certificate on completion.\",\n         tag: \"Cohort 9 soon\",\n         tagTone: \"neutral\",\n       },\n@@ -410,7 +410,7 @@\n           },\n         ],\n         overview:\n-          \"A study group preparing for coding interviews. Over 15 weeks we solve five Blind 75 problems a week, submit solutions as GitHub PRs like an open-source project, and review each other's code, cheering each other on via the leaderboard.\",\n+          \"A study group preparing for coding interviews. Over 16 weeks we solve five Blind 75 problems a week, submit solutions as GitHub PRs like an open-source project, and review each other's code, cheering each other on via the leaderboard.\",\n         tags: [\n           \"Blind 75\",\n           \"Five problems a week\",\n--- a/src/i18n/ko.ts\n+++ b/src/i18n/ko.ts\n@@ -30,7 +30,7 @@\n     stats: [\n       { value: \"1,500+\", label: \"Discord 멤버\" },\n       { value: \"400+\", label: \"GitHub 멤버\" },\n-      { value: \"900+\", label: \"LinkedIn 팔로워\" },\n+      { value: \"1,000+\", label: \"LinkedIn 팔로워\" },\n       { value: \"300+\", label: \"GitHub 스타\" },\n     ],\n     activities: [\n@@ -336,7 +336,7 @@\n         title: \"리트코드 스터디\",\n         desc: \"코딩 인터뷰 필수 문제 모음 Blind 75를 함께 푸는 스터디. PR 코드 리뷰로 풀이를 다듬습니다.\",\n         fullDesc:\n-          \"코딩 인터뷰 준비를 위해 15주 동안 Blind 75 문제를 함께 푸는 스터디입니다. 풀이를 GitHub PR로 제출해 서로 리뷰하고, 리더보드로 동기를 얻으며 완주하면 수료증을 받습니다.\",\n+          \"코딩 인터뷰 준비를 위해 16주 동안 Blind 75 문제를 함께 푸는 스터디입니다. 풀이를 GitHub PR로 제출해 서로 리뷰하고, 리더보드로 동기를 얻으며 완주하면 수료증을 받습니다.\",\n         tag: \"9기 준비 중\",\n         tagTone: \"neutral\",\n       },\n@@ -404,7 +404,7 @@\n           },\n         ],\n         overview:\n-          \"개발자 해외 취업의 관문인 코딩 인터뷰를 준비하는 스터디입니다. 15주 동안 매주 5문제씩 Blind 75를 함께 풀고, 오픈 소스 프로젝트처럼 GitHub PR로 답안을 제출해 상호 코드 리뷰를 합니다. 리더보드로 서로의 꾸준함을 응원합니다.\",\n+          \"개발자 해외 취업의 관문인 코딩 인터뷰를 준비하는 스터디입니다. 16주 동안 매주 5문제씩 Blind 75를 함께 풀고, 오픈 소스 프로젝트처럼 GitHub PR로 답안을 제출해 상호 코드 리뷰를 합니다. 리더보드로 서로의 꾸준함을 응원합니다.\",\n         tags: [\"Blind 75\", \"매주 5문제\", \"GitHub PR\", \"코드 리뷰\", \"리더보드\", \"수료증\"],\n         captures: [\n           {\n"
+  }
+]

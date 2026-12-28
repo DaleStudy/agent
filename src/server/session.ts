@@ -1,0 +1,72 @@
+import { Agent, type FiberRecoveryContext } from "agents";
+import { MAX_NEURONS } from "../protocol";
+import { research } from "./research";
+import { Store } from "./store";
+
+export class ResearchSession extends Agent<{ DB: D1Database; AI: Ai }> {
+  private active?: AbortController;
+  private get store() {
+    return new Store(this.env.DB);
+  }
+  shouldConnectionBeReadonly() {
+    return true;
+  }
+  shouldSendProtocolMessages() {
+    return false;
+  }
+  onStart() {
+    this
+      .sql`create table if not exists steps(seq integer primary key, job text not null, label text not null)`;
+  }
+  private record(job: string, label: string) {
+    this.sql`insert into steps(job,label) values (${job},${label})`;
+    this.broadcast("changed");
+  }
+  async steps() {
+    return this.sql<{ label: string }>`select label from steps order by seq`.map(
+      (row) => row.label,
+    );
+  }
+  async ask(owner: string, id: string, text: string) {
+    const status = await this.store.start(owner, this.name, id, text, MAX_NEURONS);
+    if (status !== "started") return status;
+    const controller = new AbortController();
+    this.active = controller;
+    this.record(id, "조사 시작");
+    this.ctx.waitUntil(
+      this.runFiber(id, async ({ signal }) => {
+        let neurons = 0;
+        const combined = AbortSignal.any([controller.signal, signal, AbortSignal.timeout(180000)]);
+        try {
+          const messages = await this.store.messages(this.name);
+          const answer = await research(
+            this.env.AI,
+            messages,
+            (label) => this.record(id, label),
+            combined,
+            (usage) => {
+              neurons = usage;
+            },
+          );
+          combined.throwIfAborted();
+          await this.store.finish(this.name, id, "completed", answer);
+          this.record(id, "답변 완료");
+        } catch {
+          const stopped = controller.signal.aborted;
+          await this.store.finish(this.name, id, stopped ? "stopped" : "failed", { neurons });
+          this.record(id, stopped ? "조사 중단" : "조사 실패");
+        } finally {
+          if (this.active === controller) this.active = undefined;
+        }
+      }),
+    );
+    return status;
+  }
+  async stop() {
+    this.active?.abort();
+  }
+  async onFiberRecovered({ name }: FiberRecoveryContext) {
+    await this.store.finish(this.name, name, "failed");
+    this.broadcast("changed");
+  }
+}

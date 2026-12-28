@@ -1,0 +1,13 @@
+{
+  "files": {
+    "includes": [
+      "src/**",
+      "tests/**",
+      "*.ts",
+      "package.json",
+      "tsconfig.json",
+      "!src/routeTree.gen.ts"
+    ]
+  },
+  "formatter": { "indentStyle": "space", "lineWidth": 100 }
+}

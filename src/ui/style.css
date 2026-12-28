@@ -1,0 +1,298 @@
+body {
+  --rule: 1px solid var(--colors-border-neutral);
+  --paper: var(--colors-app-bg);
+  --panel: var(--colors-bg-neutral-hover);
+  --ink: var(--colors-fg-neutral-active);
+  --muted: var(--colors-fg-neutral);
+  --accent: var(--colors-bg-solid-brand);
+  font-family: "Pretendard Variable", sans-serif;
+  color: var(--ink);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+header > span {
+  flex-shrink: 0;
+}
+button,
+summary {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+:is(button, summary, a):focus-visible {
+  outline: 2px solid var(--colors-border-brand-focus);
+  outline-offset: 2px;
+}
+small,
+footer,
+details {
+  font-size: var(--font-sizes-sm);
+  color: var(--muted);
+}
+.center {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: var(--spacing-24);
+  text-align: center;
+}
+main.center {
+  min-height: 100dvh;
+  background: var(--panel);
+}
+.login h1,
+.center h2 {
+  font-size: clamp(1.5rem, 4vw, 2rem);
+  letter-spacing: -0.035em;
+}
+.center p {
+  color: var(--muted);
+}
+.mark {
+  display: inline-grid;
+  place-items: center;
+  background: var(--accent);
+  border-radius: var(--radii-md);
+  width: 2rem;
+  height: 2rem;
+  color: var(--colors-fg-solid-brand);
+}
+.center .mark {
+  width: 3rem;
+  height: 3rem;
+  border-radius: var(--radii-lg);
+  box-shadow: 0 0 0 var(--spacing-8) var(--colors-bg-brand-hover);
+  margin-bottom: var(--spacing-12);
+}
+.workspace {
+  display: grid;
+  height: 100dvh;
+  grid-template-columns: 18rem minmax(0, 1fr);
+}
+aside,
+.chat,
+.thread {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+aside {
+  background: var(--panel);
+  padding: var(--spacing-20);
+  border-right: var(--rule);
+  gap: var(--spacing-20);
+}
+aside > div:first-child {
+  font-size: var(--font-sizes-lg);
+  letter-spacing: -0.025em;
+}
+nav {
+  flex: 1;
+  overflow: auto;
+  padding: var(--spacing-4);
+  margin-inline: calc(-1 * var(--spacing-4));
+}
+.workspace nav h2 {
+  font-size: var(--font-sizes-sm);
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: var(--spacing-12);
+}
+.session {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  justify-content: space-between;
+  gap: var(--spacing-8);
+  font-size: var(--font-sizes-sm);
+  padding: var(--spacing-12);
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: var(--radii-md);
+  margin-bottom: var(--spacing-4);
+}
+.session span:first-child,
+.chat h1 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.session:hover {
+  background: var(--colors-bg-neutral-active);
+}
+.session[aria-current] {
+  background: var(--paper);
+  border-color: var(--colors-border-brand-active);
+  color: var(--colors-fg-brand-active);
+  font-weight: 600;
+}
+.session span:last-child {
+  flex-shrink: 0;
+}
+footer {
+  font-variant-numeric: tabular-nums;
+}
+footer strong {
+  color: var(--ink);
+}
+footer > div:first-child,
+footer form {
+  border-top: var(--rule);
+  padding-top: var(--spacing-16);
+  margin-top: var(--spacing-12);
+  margin-bottom: var(--spacing-8);
+}
+footer form {
+  margin-bottom: 0;
+}
+progress {
+  width: 100%;
+  height: var(--spacing-8);
+  accent-color: var(--accent);
+}
+.mobile {
+  display: none;
+  margin-inline-start: auto;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-12);
+  height: 4.5rem;
+  flex-shrink: 0;
+  border-bottom: var(--rule);
+  padding-inline: var(--spacing-32);
+}
+.chat header h1 {
+  font-size: var(--font-sizes-lg);
+}
+.history {
+  flex: 1;
+  overflow: auto;
+}
+.column {
+  width: min(100% - 3rem, 46rem);
+  margin-inline: auto;
+}
+.thread {
+  gap: var(--spacing-24);
+  padding-block: var(--spacing-32);
+}
+.bubble,
+.answer {
+  white-space: pre-wrap;
+  line-height: 1.75;
+}
+.bubble {
+  background: var(--accent);
+  color: var(--colors-fg-solid-brand);
+  border-radius: var(--radii-lg) var(--radii-lg) var(--radii-sm) var(--radii-lg);
+  padding: var(--spacing-12) var(--spacing-20);
+  max-width: 85%;
+  align-self: flex-end;
+}
+.answer {
+  margin-top: var(--spacing-12);
+}
+.sources {
+  display: grid;
+  gap: var(--spacing-8);
+  font-size: var(--font-sizes-sm);
+  margin-top: var(--spacing-16);
+  padding-top: var(--spacing-16);
+  border-top: var(--rule);
+}
+.sources a {
+  display: flex;
+  gap: var(--spacing-8);
+  align-items: center;
+  color: var(--colors-fg-brand-active);
+  font-family: "JetBrains Mono Variable", monospace;
+}
+.sources a:hover {
+  text-decoration: underline;
+}
+details {
+  background: var(--panel);
+  padding: var(--spacing-12) var(--spacing-16);
+  border-radius: var(--radii-md);
+}
+summary {
+  color: var(--ink);
+  font-weight: 600;
+}
+ol {
+  list-style: decimal;
+  padding-left: var(--spacing-20);
+  line-height: 2;
+  margin-top: var(--spacing-8);
+}
+.composer {
+  padding-block: var(--spacing-12) max(var(--spacing-20), env(safe-area-inset-bottom));
+}
+.composer form {
+  display: flex;
+  gap: var(--spacing-12);
+  align-items: end;
+  padding: var(--spacing-12);
+  border: 1px solid var(--colors-border-neutral-active);
+  border-radius: var(--radii-lg);
+  box-shadow: 0 3px 12px var(--panel);
+}
+.composer form:focus-within {
+  border-color: var(--colors-border-brand-active);
+  box-shadow: 0 0 0 3px var(--colors-bg-brand-hover);
+}
+textarea {
+  width: 100%;
+  min-width: 0;
+  max-height: 30dvh;
+  resize: vertical;
+  outline: none;
+  padding: var(--spacing-4);
+}
+.composer small {
+  display: block;
+  text-align: center;
+  margin-top: var(--spacing-12);
+  font-size: var(--font-sizes-xs);
+}
+[role="alert"] {
+  color: var(--colors-fg-danger);
+  margin-bottom: var(--spacing-8);
+}
+@media (max-width: 46rem) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .workspace[data-menu="false"] aside,
+  .workspace[data-menu="true"] .chat {
+    display: none;
+  }
+  .mobile {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    flex-shrink: 0;
+  }
+  header {
+    height: 3.75rem;
+    padding-inline: var(--spacing-8) var(--spacing-16);
+    gap: var(--spacing-8);
+  }
+  header .mobile {
+    margin: 0;
+  }
+  .chat header h1 {
+    font-size: var(--font-sizes-md);
+  }
+  .column {
+    width: calc(100% - 2rem);
+  }
+  .composer small {
+    margin-top: var(--spacing-8);
+  }
+}
