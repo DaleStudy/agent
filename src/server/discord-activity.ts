@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { discordGuild } from "../protocol";
 import type { Discord } from "./discord";
-import { type Channel, DiscordDenied, id } from "./discord-data";
+import { type Channel, DiscordDenied, DiscordMissing, examplePost, id } from "./discord-data";
 
 export const postQuery = z.strictObject({
   channel: id,
@@ -18,6 +18,7 @@ const original = z.object({
   id,
   channel_id: id,
   author: person,
+  content: z.string().optional(),
   reactions: z.array(reaction).default([]),
 });
 const replies = z.array(
@@ -30,7 +31,7 @@ const replies = z.array(
   }),
 );
 
-async function comments(discord: Discord, thread: string, owner: string) {
+async function comments(discord: Discord, thread: string, owner: string, root: string) {
   const seen = new Set<string>();
   let before: string | undefined;
   let count = 0;
@@ -42,7 +43,7 @@ async function comments(discord: Discord, thread: string, owner: string) {
       if (m.channel_id !== thread) throw new DiscordDenied();
       if (
         !seen.has(m.id) &&
-        m.id !== thread &&
+        m.id !== root &&
         [0, 19].includes(m.type) &&
         !m.author.bot &&
         !m.webhook_id &&
@@ -62,6 +63,29 @@ function created(t: Channel) {
   return t.thread_metadata?.create_timestamp
     ? Date.parse(t.thread_metadata.create_timestamp)
     : Number(BigInt(t.id) >> 22n) + 1420070400000;
+}
+
+async function firstPost(discord: Discord, t: Channel, parent: Channel) {
+  const forum = [15, 16].includes(parent.type);
+  const room = forum ? t.id : parent.id;
+  if (discord.access.preview) {
+    if (t.id === examplePost.id) return original.parse(examplePost);
+    const [first] = await discord.messages(t.id, 1);
+    return original.parse({ ...first, author: { ...first.author, id: examplePost.author.id } });
+  }
+  try {
+    const root = original.parse(await discord.request(`/channels/${room}/messages/${t.id}`));
+    if (root.id !== t.id || root.channel_id !== room) throw new DiscordDenied();
+    return root;
+  } catch (error) {
+    if (forum || !(error instanceof DiscordMissing)) throw error;
+    const [first] = original
+      .array()
+      .parse(await discord.request(`/channels/${t.id}/messages?after=0&limit=1`));
+    if (!first || first.channel_id !== t.id || first.author.id !== t.owner_id)
+      throw new DiscordDenied();
+    return first;
+  }
 }
 
 export async function listPosts(discord: Discord, q: z.infer<typeof postQuery>) {
@@ -89,26 +113,19 @@ export async function listPosts(discord: Discord, q: z.infer<typeof postQuery>) 
       partial = true;
       break;
     }
-    const room = [15, 16].includes(parent.type) ? t.id : parent.id;
     try {
-      const root = discord.access.preview
-        ? {
-            id: t.id,
-            channel_id: room,
-            author: { id: "100000000000000901", username: "민지", global_name: null },
-            reactions: [{ emoji: { name: "👍", id: null }, count: 3 }],
-          }
-        : original.parse(await discord.request(`/channels/${room}/messages/${t.id}`));
-      if (root.id !== t.id || root.channel_id !== room) throw new DiscordDenied();
+      const root = await firstPost(discord, t, parent);
       const author = { id: root.author.id, name: root.author.global_name || root.author.username };
       if (q.author && ![author.id, author.name, root.author.username].includes(q.author)) continue;
       const stats = discord.access.preview
         ? { replies: 2, partial: false }
-        : await comments(discord, t.id, author.id);
+        : await comments(discord, t.id, author.id, root.id);
       partial ||= stats.partial;
       posts.push({
         id: t.id,
-        room,
+        room: root.channel_id,
+        message: root.id,
+        excerpt: root.content?.slice(0, 240),
         title: t.name,
         author,
         created: new Date(time).toISOString(),

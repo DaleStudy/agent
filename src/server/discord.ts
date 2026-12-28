@@ -11,7 +11,15 @@ import {
   threadInput,
 } from "./discord-actions";
 import { listMembers, listPosts, memberQuery, postQuery, reaction } from "./discord-activity";
-import { type Channel, channel, channels, DiscordDenied, id } from "./discord-data";
+import {
+  type Channel,
+  channel,
+  channels,
+  DiscordDenied,
+  DiscordMissing,
+  examplePost,
+  id,
+} from "./discord-data";
 
 export { DiscordDenied } from "./discord-data";
 export const message = z.object({
@@ -86,6 +94,7 @@ export class Discord {
       signal: AbortSignal.any([this.signal, AbortSignal.timeout(10000)]),
     });
     if (!response.ok) {
+      if (response.status === 404) throw new DiscordMissing();
       if (response.status === 401)
         throw new DiscordDenied("Discord 봇 인증에 실패했어요. 운영 연결 설정을 확인해 주세요.");
       if (response.status === 403)
@@ -133,11 +142,11 @@ export class Discord {
       const rows: Channel[] = [
         { id: thread, type: 11, name: "버튼 접근성", parent_id: sample },
         {
-          id: "100000000000000012",
+          id: examplePost.id,
           type: 11,
           name: "첫 글",
           parent_id: "1513687699729416232",
-          owner_id: "100000000000000901",
+          owner_id: examplePost.author.id,
           thread_metadata: { archived: false, create_timestamp: new Date().toISOString() },
         },
       ];
@@ -205,21 +214,31 @@ export class Discord {
     const params = new URLSearchParams({ limit: String(query ? 100 : limit) });
     if (anchor) params.set("around", anchor);
     const rows = this.access.preview
-      ? [
-          {
-            id: "100000000000000101",
-            channel_id: value,
-            author: { username: "민지" },
-            content: "키보드로 버튼에 포커스하면 테두리가 사라져요.",
-            reactions: [{ emoji: { name: "👍" }, count: 3, me: false }],
-          },
-          {
-            id: "100000000000000102",
-            channel_id: value,
-            author: { username: "진우" },
-            content: "이번 주에는 포커스 표시를 수정하고 접근성 테스트를 추가하기로 했어요.",
-          },
-        ]
+      ? value === examplePost.id
+        ? [
+            examplePost,
+            ...["잘 읽었어요.", "다음 글도 기대할게요."].map((content, i) => ({
+              id: String(100000000000000111n + BigInt(i)),
+              channel_id: value,
+              content,
+              author: { username: "진우" },
+            })),
+          ]
+        : [
+            {
+              id: "100000000000000101",
+              channel_id: value,
+              author: { username: "민지" },
+              content: "키보드로 버튼에 포커스하면 테두리가 사라져요.",
+              reactions: [{ emoji: { name: "👍" }, count: 3, me: false }],
+            },
+            {
+              id: "100000000000000102",
+              channel_id: value,
+              author: { username: "진우" },
+              content: "이번 주에는 포커스 표시를 수정하고 접근성 테스트를 추가하기로 했어요.",
+            },
+          ]
       : message.array().parse(await this.request(`/channels/${value}/messages?${params}`));
     if (anchor && !rows.some((m) => m.id === anchor && m.channel_id === value))
       throw new DiscordDenied();

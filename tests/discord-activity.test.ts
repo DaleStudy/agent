@@ -17,7 +17,7 @@ const topic = (id: string, date = "2026-12-01T00:00:00Z") => ({
   owner_id: author,
   thread_metadata: { archived: id !== topics[0], create_timestamp: date, archive_timestamp: date },
 });
-function mock(read: (url: URL) => unknown) {
+function mock(read: (url: URL) => unknown, type = 15) {
   const fetcher = vi.fn(async (input: string, init?: RequestInit) => {
     expect(init?.method).toBe("GET");
     const url = new URL(input);
@@ -27,7 +27,7 @@ function mock(read: (url: URL) => unknown) {
         { id: role, name: "코치" },
       ]);
     if (url.pathname.endsWith("/channels"))
-      return Response.json([{ id: forum, type: 15, name: "포럼", permission_overwrites: [] }]);
+      return Response.json([{ id: forum, type, name: "포럼", permission_overwrites: [] }]);
     const value = read(url);
     return value instanceof Response ? value : Response.json(value);
   });
@@ -145,4 +145,25 @@ it("keeps reaction counts on a message without returning member profiles", async
   const rows = await call("read_messages", { channel: thread, anchor: thread });
   expect(rows[0].reactions).toEqual([{ emoji: { name: "👍" }, count: 4 }]);
   expect(rows[0].author).toEqual({ username: "민지" });
+});
+
+it("uses the first message of a standalone public text thread when there is no parent message", async () => {
+  const root = {
+    id: "200000000000000000",
+    type: 0,
+    channel_id: topics[0],
+    content: "topic",
+    author: { id: author, username: "민지" },
+  };
+  mock(({ pathname, searchParams }) => {
+    if (pathname.endsWith("/active")) return { threads: [topic(topics[0])] };
+    if (pathname.endsWith("/public")) return { threads: [], has_more: false };
+    if (pathname.endsWith("/messages"))
+      return searchParams.has("after")
+        ? [root]
+        : [root, { ...root, id: "200000000000000001", author: { id: other } }];
+    return new Response(null, { status: 404 });
+  }, 0);
+  const result = await call("list_posts", { channel: forum });
+  expect(result.posts).toMatchObject([{ room: topics[0], message: root.id, replies: 1 }]);
 });

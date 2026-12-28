@@ -1,5 +1,13 @@
 import { z } from "zod";
 export class DiscordDenied extends Error {}
+export class DiscordMissing extends DiscordDenied {}
+export const examplePost = {
+  id: "100000000000000012",
+  channel_id: "100000000000000012",
+  author: { id: "100000000000000901", username: "민지" },
+  content: "첫 글을 공유합니다. 이번 주에 쓴 글을 소개해 주세요.",
+  reactions: [{ emoji: { name: "👍" }, count: 3, me: false }],
+};
 export const id = z.string().regex(/^\d{15,20}$/);
 export const channel = z.object({
   id,
