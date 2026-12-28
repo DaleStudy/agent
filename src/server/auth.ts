@@ -57,7 +57,7 @@ async function unseal(request: Request, env: AuthEnv, name: string): Promise<str
 async function maintainer(token: string) {
   const options = {
     cache: "no-store",
-    redirect: "error",
+    redirect: "manual",
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: "application/vnd.github+json",
@@ -120,7 +120,7 @@ async function callback(request: Request, env: AuthEnv) {
   if (!code || !verifier || params.get("state") !== state) return denied();
   const response = await fetch("https://github.com/login/oauth/access_token", {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     headers: { Accept: "application/json" },
     body: new URLSearchParams({
       client_id: env.GITHUB_CLIENT_ID,

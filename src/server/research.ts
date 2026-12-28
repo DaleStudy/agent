@@ -56,7 +56,7 @@ async function github(
     signal.throwIfAborted();
     const response = await fetch(`https://${host}/${path}`, {
       signal,
-      redirect: "error",
+      redirect: "manual",
       headers: { "User-Agent": "DaleStudy-agent" },
     }).catch(() => null);
     signal.throwIfAborted();
