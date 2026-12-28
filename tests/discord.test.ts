@@ -383,3 +383,48 @@ it("passes safe rate limit errors through MCP without the Discord response or to
     );
   });
 });
+
+const repo = {
+  name: "daleui",
+  owner: { login: "DaleStudy" },
+  private: false,
+  default_branch: "main",
+};
+function planner(...results: unknown[]) {
+  const run = vi.fn(async (_model: string, _input: unknown) => {
+    const result = results.shift();
+    if (result === undefined) throw new Error("Unexpected model call");
+    return {
+      response: typeof result === "string" ? result : JSON.stringify(result),
+      usage: { neurons: 4 },
+    };
+  });
+  return {
+    run,
+    ask: (text: string, history: import("../src/protocol").Message[] = []) =>
+      research(
+        { run } as unknown as Ai,
+        [...history, { id: "user", role: "user", text, sources: [] }],
+        vi.fn(),
+        signal,
+        undefined,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        { catalog: [repo] },
+      ),
+  };
+}
+const messagesTool = { name: "read_messages", arguments: { channel, limit: 1 } };
+it("selects tools for implicit conversation requests and asks when the target is unclear", async () => {
+  const { ask } = planner({ intent: "tools" }, messagesTool, "포커스를 확인해 주세요 [1]");
+  const result = await ask("디자인시스템 채팅에서 나온 문제를 찾아줘");
+  expect(result.sources[0].url).toContain("discord.com/channels");
+  expect(result.text).toContain("포커스");
+  const question = await planner({ intent: "clarify", question: "어떤 채널을 확인할까요?" }).ask(
+    "확인해 줘",
+  );
+  expect(question.text).toContain("어떤 채널");
+  expect(question.issue).toBeUndefined();
+});
