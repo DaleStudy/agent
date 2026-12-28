@@ -7,6 +7,7 @@
     "build": "vite build",
     "preview": "bash scripts/preview.sh",
     "test": "vitest run",
+    "eval:tools": "bun eval/cli.ts",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "db:generate": "drizzle-kit generate",

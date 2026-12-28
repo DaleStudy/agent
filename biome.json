@@ -3,6 +3,7 @@
     "includes": [
       "src/**",
       "tests/**",
+      "eval/*.ts",
       "*.ts",
       "package.json",
       "tsconfig.json",

@@ -1,5 +1,7 @@
 # 커뮤니티 운영 업무로 본 Workers AI
 
+[운영 질문 14건으로 도구 선택, 근거, 승인과 비용 비교하기](tools.md)
+
 코드 수정과 테스트 실행은 [과거 PR을 활용한 별도 실험](pr-tasks.md)에 기록했다.
 
 2026년 12월 27일 DaleStudy 계정에서 합성 데이터로 [Workers AI REST API](https://developers.cloudflare.com/workers-ai/get-started/rest-api/)를 호출했다. [입력과 실행 코드](workers_ai.py), [응답과 사용량](2026-12-27.json)을 함께 보관한다. Discord와 GitHub에 연결하지 않았고 발송 기능은 도구 이름과 인자만 제공했다.
