@@ -1,10 +1,22 @@
 import type { ReactNode } from "react";
-import type { Source } from "../protocol";
+import { discordGuild, type Source } from "../protocol";
 
 function trusted(source?: Source) {
   if (!source) return false;
   try {
     const url = new URL(source.url);
+    if (url.origin === "https://discord.com" && !url.username && !url.password) {
+      const [, root, guild, channel, message, ...rest] = url.pathname.split("/");
+      return (
+        root === "channels" &&
+        guild === discordGuild &&
+        /^\d{15,20}$/.test(channel) &&
+        (!message || /^\d{15,20}$/.test(message)) &&
+        !rest.length &&
+        !url.search &&
+        !url.hash
+      );
+    }
     return (
       url.origin === "https://github.com" &&
       !url.username &&
@@ -24,7 +36,7 @@ function inline(text: string, sources: Source[]): ReactNode[] {
     if (part.startsWith("`") && part.endsWith("`") && part.length > 1)
       return <code key={key}>{part.slice(1, -1)}</code>;
     const source = sources[Number(part.slice(1, -1)) - 1];
-    if (/^\[\d+\]$/.test(part) && trusted(source))
+    if (/^\[\d+\]$/.test(part) && trusted(source) && !source.simulated)
       return (
         <a
           key={key}
@@ -78,11 +90,17 @@ export function Sources({ sources }: { sources: Source[] }) {
   return (
     <details className="sources">
       <summary>출처 {safe.length}개</summary>
-      {safe.map(([order, source]) => (
-        <a key={`${order}-${source.url}`} href={source.url} target="_blank" rel="noreferrer">
-          [{order + 1}] {source.title} ↗
-        </a>
-      ))}
+      {safe.map(([order, source]) =>
+        source.simulated ? (
+          <div key={source.url}>
+            [{order + 1}] {source.title}
+          </div>
+        ) : (
+          <a key={`${order}-${source.url}`} href={source.url} target="_blank" rel="noreferrer">
+            [{order + 1}] {source.title} ↗
+          </a>
+        ),
+      )}
     </details>
   );
 }

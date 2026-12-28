@@ -12,6 +12,7 @@ import { TaskError } from "./task-error";
 export class ResearchSession extends Agent<
   {
     DB: D1Database;
+    DISCORD_TOKEN?: string;
     AI: Ai;
     SANDBOX: DurableObjectNamespace<Sandbox>;
     PATCHES: R2Bucket;
@@ -143,6 +144,7 @@ export class ResearchSession extends Agent<
             stats,
             {
               catalog,
+              discordToken: this.env.PREVIEW === "true" ? undefined : this.env.DISCORD_TOKEN,
               fallback: login
                 ? (path: string) => {
                     const url = new URL("/public-read", login.origin);
