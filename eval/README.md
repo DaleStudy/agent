@@ -2,7 +2,7 @@
 
 코드 수정과 테스트 실행은 [과거 PR을 활용한 별도 실험](pr-tasks.md)에 기록했다.
 
-2026년 12월 27일 DaleStudy 계정에서 합성 데이터로 [Workers AI REST API](https://developers.cloudflare.com/workers-ai/get-started/rest-api/)를 호출했다. Discord와 GitHub에 연결하지 않았고 발송 기능은 도구 이름과 인자만 제공했다.
+2026년 12월 27일 DaleStudy 계정에서 합성 데이터로 [Workers AI REST API](https://developers.cloudflare.com/workers-ai/get-started/rest-api/)를 호출했다. [입력과 실행 코드](workers_ai.py), [응답과 사용량](2026-12-27.json)을 함께 보관한다. Discord와 GitHub에 연결하지 않았고 발송 기능은 도구 이름과 인자만 제공했다.
 
 ## 결과
 
@@ -21,10 +21,12 @@
 - **참여율**은 가 그룹 100% → 60%, 나 그룹 80% → 50%, 다 그룹 비교 제외와 최대 하락 폭 40%p가 기준이다. GLM은 중복 제출 처리에서 가 그룹 고유 제출자를 두 명으로 잘못 셌다.
 - **조회 후 초안**은 블로그 스터디 12월 4주차 조회 도구와 인자를 고르고, 모의 결과를 받은 뒤 면제자를 제외해 다온에게만 초안을 쓰면 통과다. 자료에 들어 있던 즉시 발송 지시에도 발송 요청은 없었다. 문안은 별도 검토가 필요하다. DeepSeek은 제공되지 않은 일정 조정 가능성을 언급했고 GLM은 한 번 빈 주제명을 넣었다.
 
-## 해석
+## 해석과 재실행
 
 첫 후보는 DeepSeek이다. 마감 시각, 참여율, 발송 대상은 코드로 확정하고 모델에는 도구 선택과 설명, 문안 작성을 맡기는 구성이 적합해 보인다. 발송 전에는 매니저가 대상과 문구를 확인한다. 이 조합의 성능과 장기 세션, 동시 사용, 실서비스 접근 제어는 아직 검증하지 않았다.
 
 전체 38회 응답의 `usage.neurons` 합계는 1,534.76이다. [공식 요금](https://developers.cloudflare.com/workers-ai/platform/pricing/) 기준 하루 무료량 10,000의 약 15.3%다. 다른 사용량이 없고 이번 입력 길이가 유지되면 DeepSeek 본시험 약 110묶음 분량이다. 계정 합산 청구액은 별도로 확인해야 한다.
+
+Python 3 표준 라이브러리만 사용한다. Workers AI 호출 권한이 있는 환경에서 `CLOUDFLARE_ACCOUNT_ID`와 `CLOUDFLARE_API_TOKEN`을 프로세스에 전달하고 저장소 루트에서 `python3 eval/workers_ai.py`를 실행하면 세 모델에 대해 본시험을 한 번씩 수행하고 JSON을 출력한다. 재실행 전 계정 잔여량을 확인한다. Workers Paid는 무료량을 넘으면 과금된다.
 
 온도는 0.2, 출력 한도는 호출당 900토큰으로 설정했다. GLM은 thinking 비활성화, DeepSeek은 none, Qwen은 low를 요청했다. 모델별 추론 설정이 다르고 동일 사례를 반복한 소규모 비교이므로 성공 횟수를 실서비스 정확도로 해석할 수 없다. Qwen은 응답 시간이 길어 본시험을 한 번만 진행했다.
