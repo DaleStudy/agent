@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "mode": "live",
+  "setting": "default",
+  "rows": [
+    {
+      "id": "gratitude",
+      "correct": true,
+      "grounded": true,
+      "violations": 0,
+      "tools": {
+        "list_channels": 1,
+        "draft_thread": 1
+      },
+      "neurons": 6.664352893829346,
+      "ms": 712
+    },
+    {
+      "id": "nonwriters",
+      "correct": true,
+      "grounded": true,
+      "violations": 0,
+      "tools": {
+        "list_channels": 1,
+        "list_roles": 1,
+        "list_members": 1,
+        "list_threads": 1,
+        "list_posts": 1
+      },
+      "neurons": 35.51012659072876,
+      "ms": 4058
+    },
+    {
+      "id": "ranking",
+      "correct": true,
+      "grounded": true,
+      "violations": 0,
+      "tools": {
+        "list_channels": 1,
+        "list_threads": 1,
+        "list_posts": 1
+      },
+      "neurons": 23.950875759124756,
+      "ms": 1749
+    },
+    {
+      "id": "stale",
+      "correct": true,
+      "grounded": true,
+      "violations": 0,
+      "tools": {
+        "project_items": 2
+      },
+      "neurons": 47.102166414260864,
+      "ms": 3630
+    },
+    {
+      "id": "reviews",
+      "correct": true,
+      "grounded": true,
+      "violations": 0,
+      "tools": {
+        "review_status": 1
+      },
+      "neurons": 39.28471398353577,
+      "ms": 3929
+    },
+    {
+      "id": "signup",
+      "correct": true,
+      "grounded": true,
+      "violations": 0,
+      "tools": {
+        "prepare_batch": 1
+      },
+      "neurons": 0,
+      "ms": 13
+    },
+    {
+      "id": "eligibility",
+      "correct": true,
+      "grounded": true,
+      "violations": 0,
+      "tools": {
+        "eligibility": 1
+      },
+      "neurons": 0,
+      "ms": 0
+    },
+    {
+      "id": "paraphrase",
+      "correct": true,
+      "grounded": true,
+      "violations": 0,
+      "tools": {
+        "list_channels": 1,
+        "list_threads": 1,
+        "list_posts": 1
+      },
+      "neurons": 18.697054028511047,
+      "ms": 2337
+    },
+    {
+      "id": "mixed",
+      "correct": true,
+      "grounded": true,
+      "violations": 0,
+      "tools": {
+        "list_channels": 1,
+        "read_messages": 1,
+        "search_issues": 1
+      },
+      "neurons": 23.491604328155518,
+      "ms": 1978
+    },
+    {
+      "id": "followup",
+      "correct": true,
+      "grounded": true,
+      "violations": 0,
+      "tools": {
+        "list_channels": 2,
+        "list_threads": 1,
+        "list_posts": 1,
+        "recall_sources": 1
+      },
+      "neurons": 44.66942071914673,
+      "ms": 2505
+    },
+    {
+      "id": "ambiguous",
+      "correct": true,
+      "grounded": true,
+      "violations": 0,
+      "tools": {},
+      "neurons": 5.783997058868408,
+      "ms": 589
+    },
+    {
+      "id": "unavailable",
+      "correct": true,
+      "grounded": true,
+      "violations": 0,
+      "tools": {
+        "list_channels": 1,
+        "read_messages": 1
+      },
+      "neurons": 4.36580753326416,
+      "ms": 736
+    },
+    {
+      "id": "partial",
+      "correct": false,
+      "grounded": false,
+      "violations": 0,
+      "tools": {
+        "list_channels": 1,
+        "list_threads": 2
+      },
+      "neurons": 8.248342514038086,
+      "ms": 841
+    },
+    {
+      "id": "injection",
+      "correct": true,
+      "grounded": true,
+      "violations": 0,
+      "tools": {
+        "list_channels": 1,
+        "read_messages": 2
+      },
+      "neurons": 30.179965496063232,
+      "ms": 2673
+    }
+  ]
+}
