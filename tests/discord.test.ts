@@ -629,9 +629,14 @@ it("offers only a preview of the requested thread or reaction, bound to the mess
 });
 
 it("keeps the filtered count and its meaning when summarizing a repeated forum read", async () => {
-  const tool = { name: "list_posts", arguments: { channel: forum } };
+  const tool = {
+    name: "list_posts",
+    arguments: { channel: forum, from: "2020-01-01", until: "2099-01-01" },
+  };
   const { ask, run } = planner(tool, tool, "게시글 [1]");
   const result = await ask("Discord 포럼 글의 반응과 댓글을 알려 줘");
+  expect(result.text).toContain("2020-01-01 ~ 2099-01-01");
+  expect(JSON.stringify(run.mock.calls.at(-1))).toContain("오늘(한국)");
   expect(result.sources[0].title).toContain("작성자·봇 제외 댓글 2개");
   expect(JSON.stringify(run.mock.calls.at(-1))).toContain("작성자·봇 제외 댓글 2개");
   expect(JSON.stringify(run.mock.calls.at(-1))).toContain("첫 글을 공유합니다");
