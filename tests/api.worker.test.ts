@@ -147,3 +147,25 @@ it("finishes after the last tab closes and restores the linked answer on reconne
   expect(restored.messages[1]).toMatchObject({ text: "매칭 결과 [1]", sources: [source] });
   second.close();
 });
+
+it("checks preview identity through the login Worker on each request", async () => {
+  const origin = "https://dalestudy-agent-pr-30.dalestudy.workers.dev";
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(user))
+    .mockResolvedValueOnce(new Response(null, { status: 401 }));
+  const preview: Bindings = {
+    ...bindings,
+    PREVIEW: "true",
+    LOGIN: { fetch } as unknown as Fetcher,
+  };
+  const request = new Request(`${origin}/api/sessions`, { headers: { Cookie: "session=test" } });
+  const response = await api(request, preview);
+  expect(await response.json()).toMatchObject({ login: user.login, preview: true });
+  expect(fetch).toHaveBeenCalledWith(new URL("/identity", origin), {
+    headers: { Cookie: "session=test" },
+    redirect: "manual",
+  });
+  expect((await api(request, preview)).status).toBe(401);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
