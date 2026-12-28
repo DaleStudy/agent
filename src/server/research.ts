@@ -1,7 +1,8 @@
 import { MAX_NEURONS, type Message, type Source } from "../protocol";
 import { activeIssue, draftRequest, prepareIssue } from "./issue-draft";
 import { manageIssues } from "./manage";
-import { type CodeContext, preparePull } from "./pull";
+import { addressedPull, type CodeContext, preparePull } from "./pull";
+import { TaskError } from "./task-error";
 
 // eval/2026-12-27.json: uncached input ~0.0273, output ~0.1091 Neurons/token.
 // 44k UTF-8 input bytes + 1,500 output tokens leave room for chat framing.
@@ -62,6 +63,7 @@ export function githubClient(signal: AbortSignal, preview: boolean) {
       if (!preview) throw new Error("GitHub 작업은 읽기 전용입니다.");
       return Response.json({ simulated: true, method, path });
     }
+    let reason = "GitHub 연결 실패";
     for (let attempt = 0; attempt < 3; attempt++) {
       signal.throwIfAborted();
       const response = await fetch(`https://${host}/${path}`, {
@@ -72,11 +74,16 @@ export function githubClient(signal: AbortSignal, preview: boolean) {
       }).catch(() => null);
       signal.throwIfAborted();
       if (response?.ok || response?.status === 404) return response;
+      if (response)
+        reason =
+          response.headers.get("x-ratelimit-remaining") === "0"
+            ? "GitHub 공개 조회 한도 소진"
+            : `GitHub 조회 실패 (HTTP ${response.status})`;
       await response?.body?.cancel();
       if (response && response.status < 500) break;
       if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt));
     }
-    throw new Error("GitHub 공개 자료를 조회할 수 없습니다.");
+    throw new TaskError(reason);
   };
 }
 
@@ -217,9 +224,23 @@ export async function research(
     return answer.trim();
   }
 
+  const prior = code && addressedPull(messages, question);
+  if (prior && code) {
+    const pull = await preparePull(
+      { intent: "pr", repo: prior },
+      [{ name: prior }],
+      messages,
+      github,
+      ask,
+      step,
+      code,
+      signal,
+    );
+    if (pull) return { ...pull, neurons: Math.ceil(neurons ?? MAX_NEURONS) };
+  }
   step("DaleStudy 공개 저장소 목록 조회");
   const response = await github("orgs/DaleStudy/repos?type=public&per_page=100");
-  if (!response.ok) throw new Error("DaleStudy 공개 저장소를 찾지 못했습니다.");
+  if (!response.ok) throw new TaskError("DaleStudy 공개 저장소를 찾지 못했습니다.");
   const repos = (await response.json<Repository[]>()).filter(
     (r) =>
       r.private === false &&

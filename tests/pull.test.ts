@@ -29,11 +29,11 @@ function fixture() {
   const test = { passed: true, output: "ok" };
   const sandbox = {
     run: vi.fn(async (raw: string) => {
-      const { action } = JSON.parse(raw);
+      const { action, sha: revision } = JSON.parse(raw);
       return JSON.stringify(
         (
           {
-            clone: { sha },
+            clone: { sha: revision ?? sha, branch: revision ? null : "main" },
             list: { paths: "README.md", rules: "Keep it short" },
             read: { "README.md": "A" },
             edit: { updated: ["README.md"] },
@@ -72,7 +72,8 @@ function fixture() {
 }
 
 it("uses the published issue and repo instructions to prepare a tested PR, then releases the instance", async () => {
-  const { ask, run, data, sandbox } = fixture();
+  const { ask, run, data, sandbox, answers } = fixture();
+  answers.shift();
   const result = await ask("이 이슈를 해결하는 PR을 만들어 줘", [
     {
       role: "assistant",
@@ -134,7 +135,7 @@ it("requires independent review for large patches, rejects a forged final versio
 });
 
 it("resumes a lost commit response, opens one PR, and never pushes a followup onto someone else's head", async () => {
-  const { ask, context, answers, plan, edit, fetcher } = fixture();
+  const { ask, context, answers, edit, fetcher } = fixture();
   const { decidePull } = await import("../src/server/pull-publish");
   let current = required((await ask("PR 만들어 줘")).issue);
   const { sha, branch } = required(current.pull);
@@ -207,7 +208,7 @@ it("resumes a lost commit response, opens one PR, and never pushes a followup on
   await approve();
   expect(writes).toEqual(["branch", "commit", "pr"]);
   expect(current).toMatchObject({ state: "published", pull: { head, number: 3 } });
-  answers.push(plan, { paths: ["README.md"] }, edit);
+  answers.push({ paths: ["README.md"] }, edit);
   current = required(
     (
       await ask("이 PR의 리뷰를 반영해 줘", [
@@ -250,4 +251,30 @@ it("does not restore another session's patch", async () => {
   await expect(
     ask("수정 요청", [{ role: "assistant", text: "", id: "p", sources: [], issue }]),
   ).rejects.toThrow("저장한 변경");
+});
+
+it("can restore an approved preview for a review without rereading the org catalog", async () => {
+  const { ask, answers, edit, fetcher, sandbox } = fixture();
+  const issue = required((await ask("PR 만들어 줘")).issue);
+  issue.state = "published";
+  issue.simulated = true;
+  answers.push({ paths: ["README.md"] }, edit);
+  fetcher.mockClear();
+  const reviewed = await ask("이 PR에 리뷰 반영해 줘", [
+    { role: "assistant", text: "", id: "p", sources: [], issue },
+  ]);
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(reviewed.issue?.pull).toMatchObject({ branch: issue.pull?.branch, followup: true });
+  expect(sandbox.run.mock.calls.some(([v]) => JSON.parse(v).baseline === true)).toBe(true);
+});
+it("prepares an explicit PR through public git when the anonymous API quota is exhausted", async () => {
+  const { ask, answers, fetcher, sandbox } = fixture();
+  answers.shift();
+  fetcher.mockImplementation(
+    async () => new Response(null, { status: 403, headers: { "x-ratelimit-remaining": "0" } }),
+  );
+  const result = await ask("DaleStudy/skills 설명을 다듬는 PR 만들어 줘");
+  expect(result.issue?.pull).toMatchObject({ base: "main", sha: "a".repeat(40) });
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(JSON.parse(sandbox.run.mock.calls[0][0])).toEqual({ action: "clone", repo: "skills" });
 });

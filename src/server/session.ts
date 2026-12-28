@@ -3,6 +3,7 @@ import { MAX_NEURONS } from "../protocol";
 import { research } from "./research";
 import type { Sandbox } from "./sandbox";
 import { Store } from "./store";
+import { TaskError } from "./task-error";
 
 export class ResearchSession extends Agent<{
   DB: D1Database;
@@ -73,10 +74,11 @@ export class ResearchSession extends Agent<{
           combined.throwIfAborted();
           await this.store.finish(this.name, id, "completed", answer);
           this.record(id, "답변 완료");
-        } catch {
+        } catch (error) {
           const stopped = controller.signal.aborted;
           await this.store.finish(this.name, id, stopped ? "stopped" : "failed", { neurons });
-          this.record(id, stopped ? "조사 중단" : "조사 실패");
+          const reason = error instanceof TaskError ? error.message : "조사 실패";
+          this.record(id, stopped ? "조사 중단" : reason);
         } finally {
           if (this.active === controller) this.active = undefined;
         }

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { IssueProposal, Message, Pull, Source } from "../protocol";
 import type { Reader } from "./issue-draft";
+import { TaskError } from "./task-error";
 
 export type CodeContext = {
   session: string;
@@ -9,7 +10,7 @@ export type CodeContext = {
   record: (sha: string, key: string, ms: number) => void;
 };
 type Ask = (system: string, data: string, bytes: number, tokens: number) => Promise<string>;
-type Repo = { name: string; default_branch: string; archived?: boolean };
+type Repo = { name: string; default_branch?: string; archived?: boolean };
 type Reply = { text: string; issue?: IssueProposal; sources: Source[] };
 type File = { path: string; content: string };
 type Snapshot = { files: File[]; lines: number; diff: string };
@@ -58,6 +59,31 @@ export async function loadPatch(
   return saved;
 }
 
+const reviewRequest = /리뷰.{0,12}(반영|수정|적용)|반영.{0,8}리뷰|address.{0,15}review/i;
+const createRequest =
+  /(?:PR|풀 리퀘스트).{0,8}(만들어|생성해|열어|준비해|올려)|(?:open|create) (?:a )?pr\b/i;
+function linkedIssue(messages: Message[]) {
+  return messages.findLast(
+    (m) => m.issue?.state === "published" && !m.issue.changes && !m.issue.pull,
+  )?.issue;
+}
+export function addressedPull(messages: Message[], question: string) {
+  const last = messages.slice(0, -1).findLast((m) => m.role === "assistant")?.issue;
+  if (
+    last?.pull &&
+    ["ready", "draft"].includes(last.state) &&
+    /수정 요청|수정해|바꿔|고쳐|반영|revise/i.test(question)
+  )
+    return last.repo;
+  if (reviewRequest.test(question))
+    return messages.findLast((m) => m.issue?.pull && m.issue.state === "published")?.issue?.repo;
+  if (createRequest.test(question))
+    return (
+      question.match(/DaleStudy\/([\w.-]+)/i)?.[1] ??
+      (/이슈/.test(question) ? linkedIssue(messages)?.repo : undefined)
+    );
+}
+
 export async function preparePull(
   plan: unknown,
   repos: Repo[],
@@ -74,22 +100,14 @@ export async function preparePull(
     .safeParse(plan).data;
   const last = messages.slice(0, -1).findLast((m) => m.role === "assistant")?.issue;
   const revising = last?.pull && ["ready", "draft"].includes(last.state);
-  const review = /리뷰.{0,12}(반영|수정|적용)|반영.{0,8}리뷰|address.{0,15}review/i.test(question);
-  if (
-    !selected &&
-    !revising &&
-    !review &&
-    !/(?:PR|풀 리퀘스트).{0,8}(만들|생성|열어|준비|올려)|(?:open|create) (?:a )?pr\b/i.test(
-      question,
-    )
-  )
-    return;
+  const review = reviewRequest.test(question);
+  if (!selected && !review && !createRequest.test(question)) return;
   const previous = messages.findLast((m) => m.issue?.pull && m.issue.state === "published")?.issue;
-  const linked = messages.findLast(
-    (m) => m.issue?.state === "published" && !m.issue.changes && !m.issue.pull,
-  )?.issue;
+  const linked = linkedIssue(messages);
   const follows =
-    review || /(추가|반영|기존|방금|이어서|수정해|이 PR|same PR|update)/i.test(question);
+    review ||
+    (!createRequest.test(question) &&
+      /(추가|반영|기존|방금|이어서|수정해|이 PR|same PR|update)/i.test(question));
   const prior = revising ? last : follows ? previous : undefined;
   const explicit = [...question.matchAll(/DaleStudy\/([\w.-]+)/gi)].map((m) => m[1]);
   if (new Set(explicit).size > 1) return message("PR 하나에 변경할 저장소 한 곳을 지정해 주세요.");
@@ -108,16 +126,11 @@ export async function preparePull(
     (prior && name !== prior.repo)
   )
     return message("이 세션에서 만든 PR만 수정할 수 있어요. 해당 PR을 연 세션에서 요청해 주세요.");
-  if (!repo) return message("PR을 만들 DaleStudy 공개 저장소 한 곳을 지정해 주세요.");
+  if (!repo || !/^[A-Za-z0-9_.-]{1,100}$/.test(repo.name) || [".", ".."].includes(repo.name))
+    return message("PR을 만들 DaleStudy 공개 저장소 한 곳을 지정해 주세요.");
   const root = `repos/DaleStudy/${repo.name}`;
-  const base = old?.base ?? repo.default_branch;
+  let base = old?.base ?? repo.default_branch;
   let sha = prior?.state === "published" ? (old?.head ?? old?.sha) : old?.sha;
-  if (!sha) {
-    const response = await github(`${root}/commits/${encodeURIComponent(base)}`);
-    if (!response.ok) return message("대상 브랜치를 확인할 수 없어요.");
-    sha = (await response.json<{ sha: string }>()).sha;
-  }
-  if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error("잘못된 커밋입니다.");
   let task = prior?.request ?? "";
   const number = question.match(/(?:#|\/issues\/)(\d+)/)?.[1];
   if (number && !followup) {
@@ -130,7 +143,8 @@ export async function preparePull(
     }>();
     if (issue.pull_request) return message("이 세션에서 생성한 PR만 수정할 수 있어요.");
     task += `\n${issue.title}\n${issue.body ?? ""}`;
-  } else if (!prior && linked?.repo === repo.name) task += `\n${linked.title}\n${linked.body}`;
+  } else if (!prior && linked?.repo === repo.name && /이슈|issue/i.test(question))
+    task += `\n${linked.title}\n${linked.body}`;
   if (review && old?.number) {
     step("현재 PR 리뷰와 댓글 조회");
     for (const endpoint of [
@@ -178,7 +192,17 @@ export async function preparePull(
     }
     try {
       step(attempt ? "실패 원인 확인 및 수정 시도" : `DaleStudy/${repo.name} 전용 Sandbox 복제`);
-      await run("clone", { repo: repo.name, sha });
+      const cloned = await run<{ sha: string; branch?: string }>("clone", {
+        repo: repo.name,
+        sha,
+      }).catch(() => {
+        throw new TaskError("공개 저장소 복제 실패 · 저장소 이름과 커밋을 확인해 주세요.");
+      });
+      if (!/^[a-f0-9]{40}$/.test(cloned.sha) || (sha && sha !== cloned.sha))
+        throw new TaskError("기준 커밋이 일치하지 않아요.");
+      sha = cloned.sha;
+      base = cloned.branch ?? base;
+      if (!base) throw new TaskError("기본 브랜치를 확인할 수 없어요.");
       if (baseline.length) await run("restore", { files: baseline, baseline: true });
       if (files.length) {
         step("저장한 변경 복원");
@@ -233,7 +257,7 @@ export async function preparePull(
       await close();
     }
   }
-  if (!snapshot || !test)
+  if (!snapshot || !test || !sha || !base)
     return message(
       "적용할 변경을 만들지 못했어요. 대상 파일과 변경 내용을 구체적으로 알려 주세요.",
     );

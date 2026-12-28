@@ -122,20 +122,26 @@ def test():
 def run(req):
     action = req["action"]
     if action == "clone":
-        if not re.fullmatch(r"[\w.-]+", req["repo"]) or not re.fullmatch(
-            r"[0-9a-f]{40}", req["sha"]
-        ):
-            raise ValueError("invalid revision")
+        repo = req["repo"]
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", repo) or repo in (".", ".."):
+            raise ValueError("invalid repository")
+        url = f"https://github.com/DaleStudy/{repo}.git"
+        options = ("-c", "http.followRedirects=false", "-c", "credential.helper=")
         git("init", "-q")
-        git(
-            "fetch",
-            "--quiet",
-            "--depth=1",
-            f"https://github.com/DaleStudy/{req['repo']}.git",
-            req["sha"],
-        )
-        git("checkout", "--quiet", "--detach", req["sha"])
-        return {"sha": git("rev-parse", "HEAD").strip()}
+        sha, branch = req.get("sha"), None
+        if sha is None:
+            refs = git(*options, "ls-remote", "--symref", url, "HEAD")
+            match = re.fullmatch(
+                r"ref: refs/heads/(.+)\tHEAD\n([0-9a-f]{40})\tHEAD\n?", refs
+            )
+            if not match:
+                raise ValueError("no default branch")
+            branch, sha = match.groups()
+        if not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise ValueError("invalid revision")
+        git(*options, "fetch", "--quiet", "--depth=1", url, sha)
+        git("checkout", "--quiet", "--detach", sha)
+        return {"sha": git("rev-parse", "HEAD").strip(), "branch": branch}
     if action == "restore":
         for item in req["files"]:
             path = safe(item["path"])
