@@ -499,10 +499,15 @@ it("distinguishes an empty search from failure and never drafts for negative req
 });
 it("stops repeated or excessive reads and denies unrequested drafts", async () => {
   const ask = "Discord 채널 최근 대화를 요약해 줘";
-  const repeat = await planner(messagesTool, {
-    name: "read_messages",
-    arguments: { limit: 1, channel },
-  }).ask(ask);
+  const repeat = await planner(
+    messagesTool,
+    {
+      name: "read_messages",
+      arguments: { limit: 1, channel },
+    },
+    "포커스 문제 [1]",
+  ).ask(ask);
+  expect(repeat.text).toContain("포커스 문제");
   expect(repeat.text).toContain("반복");
   const many = await planner(
     ...Array.from({ length: 6 }, (_, i) => ({
@@ -543,6 +548,14 @@ it("recalls the last comparison after reopening a session and can switch targets
   expect(resumed.text).toContain("버튼");
   expect(resumed.issue).toBeUndefined();
   for (const s of sources) expect(JSON.stringify(follow.run.mock.calls.at(-1))).toContain(s.url);
+  const recovered = await planner(
+    messagesTool,
+    messagesTool,
+    "버튼 [1]은 이 검색에서 확인되지 않아요.",
+  ).ask("그중 이슈가 없는 것만 원문과 함께 정리해 줘", history);
+  expect(recovered.text).toContain("버튼");
+  expect(recovered.sources).toEqual(sources);
+  expect(recovered.issue).toBeUndefined();
   const fresh = await planner(messagesTool, "새 메시지 [1]").ask(
     "Discord 디자인시스템 채널 최근 대화만",
     history,
