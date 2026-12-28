@@ -357,3 +357,29 @@ it("does not reopen a thread when archiving happened after the user saw the draf
   ).rejects.toThrow();
   expect(fetcher.mock.calls.every(([, init]) => init?.method === "GET")).toBe(true);
 });
+
+it("keeps valid public rooms when Discord also returns partial channel objects", async () => {
+  vi.stubGlobal("fetch", async (url: string) =>
+    Response.json(
+      url.endsWith("/roles")
+        ? [{ id: discordGuild, permissions: "66560" }, { id: other }]
+        : [
+            { id: other, name: null, type: 0 },
+            { id: channel, name: "public", type: 0, permission_overwrites: [] },
+          ],
+    ),
+  );
+  await withDiscord({ preview: false, token: "test" }, signal, async (tools) => {
+    expect(JSON.parse(await tools.call("list_channels", {}))).toEqual([
+      { id: channel, name: "public", type: 0 },
+    ]);
+  });
+});
+it("passes safe rate limit errors through MCP without the Discord response or token", async () => {
+  vi.stubGlobal("fetch", async () => new Response("sensitive response", { status: 429 }));
+  await withDiscord({ preview: false, token: "sensitive token" }, signal, async (tools) => {
+    await expect(tools.call("list_channels", {})).rejects.toThrow(
+      /^Discord 요청 한도에 도달했어요. 잠시 후 다시 시도해 주세요.$/,
+    );
+  });
+});
