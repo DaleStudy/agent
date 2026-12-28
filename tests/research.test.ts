@@ -258,7 +258,7 @@ it("finds an older issue and its discussion on a follow-up when anonymous catalo
         ],
       });
     if (request.pathname.endsWith("/issues/349/comments"))
-      return Response.json([{ body: "Ark UI 전환 검토" }]);
+      return Response.json([{ id: 123456, body: "Ark UI 전환 검토" }]);
     return new Response(null, { status: 403, headers: { "x-ratelimit-remaining": "0" } });
   });
   vi.stubGlobal("fetch", read);
@@ -284,5 +284,11 @@ it("finds an older issue and its discussion on a follow-up when anonymous catalo
     { catalog: [repo] },
   );
   expect(result.sources[0]?.url).toBe("https://github.com/DaleStudy/daleui/issues/349");
-  expect(run.mock.calls[1][1].messages[1].content).toContain("Ark UI 전환 검토");
+  expect(result.sources[1]).toEqual({
+    title: "daleui #349 댓글",
+    url: "https://github.com/DaleStudy/daleui/issues/349#issuecomment-123456",
+  });
+  expect(run.mock.calls[1][1].messages[1].content).toContain(
+    "[2] daleui #349 댓글\nArk UI 전환 검토",
+  );
 });
