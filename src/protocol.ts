@@ -44,6 +44,8 @@ export type IssueState =
   | "board"
   | "published";
 export interface IssueProposal {
+  changes?: Change[];
+  revision?: string;
   state: IssueState;
   request: string;
   draftOnly: boolean;
@@ -57,8 +59,53 @@ export interface IssueProposal {
   simulated?: boolean;
   problem?: string;
 }
-export type IssueAction = "approve" | "cancel" | "retry" | "check";
+export type IssueAction = "review" | "revise" | "approve" | "cancel" | "retry" | "check";
 
 export function issueBody(issue: IssueProposal) {
   return `${issue.body}\n\n<!-- dalestudy-agent:${issue.marker} -->`;
+}
+
+export const closeReasons = {
+  COMPLETED: "Completed",
+  NOT_PLANNED: "Not planned",
+  DUPLICATE: "Duplicate",
+} as const;
+export type CloseReason = keyof typeof closeReasons;
+export type Patch =
+  | { kind: "edit"; title: string; body: string }
+  | { kind: "comment"; comment: string }
+  | { kind: "close"; reason: CloseReason; duplicate?: number; comment: string }
+  | { kind: "reopen" };
+export interface Change {
+  repo: string;
+  number: number;
+  node: string;
+  title: string;
+  body: string;
+  updated: string;
+  state: "open" | "closed";
+  reason: CloseReason | null;
+  why: string;
+  patch: Patch;
+  selected: boolean;
+  done?: boolean;
+  commented?: string;
+  problem?: string;
+  pending?: { step: "comment" | "change"; last?: string };
+}
+export interface Choice {
+  index: number;
+  patch: Patch;
+}
+export function issueUrl(item: Pick<Change, "repo" | "number">) {
+  return `https://github.com/DaleStudy/${item.repo}/issues/${item.number}`;
+}
+
+export function defaultComment(reason: CloseReason, duplicate?: number) {
+  if (reason === "COMPLETED") return "요청한 작업이 완료되어 이슈를 닫습니다.";
+  if (reason === "DUPLICATE")
+    return duplicate
+      ? `#${duplicate} 이슈와 중복되어 닫습니다. 해당 이슈에서 논의를 이어가 주세요.`
+      : "원본 이슈에서 논의를 이어가기 위해 닫습니다.";
+  return "현재 진행 계획이 없어 이슈를 닫습니다. 다시 진행할 계획이 생기면 알려 주세요.";
 }

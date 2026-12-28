@@ -1,10 +1,10 @@
 import { Button, Tag } from "daleui";
-import { type IssueAction, type IssueProposal, issueBody } from "../protocol";
+import { type Choice, type IssueAction, type IssueProposal, issueBody } from "../protocol";
 
 export interface ReviewActions {
   preview?: boolean;
   busy?: boolean;
-  onDecision?: (action: IssueAction) => void;
+  onDecision?: (action: IssueAction, choices?: Choice[]) => void;
   onRevise?: () => void;
   onContinue?: (text: string) => void;
 }

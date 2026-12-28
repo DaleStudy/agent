@@ -1,6 +1,7 @@
 import { type IssueProposal, issueBody } from "../protocol";
 
-type Account = { token: string; login: string; id: string };
+import { type Account, githubAs, graphClient, Rejected, retry, type Send } from "./github-user";
+
 type Created = {
   number: number;
   node_id: string;
@@ -9,21 +10,6 @@ type Created = {
   user: { id: number };
   pull_request?: unknown;
 };
-type Send = (path: string, data?: unknown) => Promise<Response>;
-const pause = (attempt: number) =>
-  new Promise((resolve) => setTimeout(resolve, 200 * 2 ** attempt));
-
-class Rejected extends Error {}
-async function retry<T>(run: () => Promise<T>) {
-  for (let n = 0; ; n++) {
-    try {
-      return await run();
-    } catch (error) {
-      if (n === 2 || error instanceof Rejected) throw error;
-      await pause(n);
-    }
-  }
-}
 async function read<T>(send: Send, path: string) {
   const response = await send(path);
   if (!response.ok) {
@@ -58,20 +44,7 @@ async function findCreated(send: Send, path: string, issue: IssueProposal, user:
 export async function publish(issue: IssueProposal, user: Account): Promise<IssueProposal> {
   const root = `repos/DaleStudy/${issue.repo}`;
   const path = `${root}/issues`;
-  const send: Send = (path, data) =>
-    fetch(`https://api.github.com/${path}`, {
-      method: data ? "POST" : "GET",
-      redirect: "manual",
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
-      headers: {
-        "User-Agent": "DaleStudy-agent",
-        Authorization: `Bearer ${user.token}`,
-        Accept: "application/vnd.github+json",
-        "Content-Type": "application/json",
-      },
-      body: data ? JSON.stringify(data) : undefined,
-    });
+  const send = githubAs(user);
   let result = issue.result;
   let uncertain = issue.state === "uncertain" || issue.state === "publishing";
   try {
@@ -157,15 +130,7 @@ interface BoardInfo {
 }
 
 async function backlog(send: Send, content: string) {
-  async function graphql<T>(query: string, variables: Record<string, string>) {
-    const response = await send("graphql", { query, variables });
-    if (!response.ok && response.status < 500 && response.status !== 429) throw new Rejected();
-    const { data, errors } = await response.json<{ data: T; errors?: { type: string }[] }>();
-    if (errors?.some((e) => ["FORBIDDEN", "NOT_FOUND", "UNPROCESSABLE"].includes(e.type)))
-      throw new Rejected();
-    if (!response.ok || !data || errors?.length) throw new Error();
-    return data;
-  }
+  const graphql = graphClient(send);
   const data = await graphql<BoardInfo>(
     `query($content:ID!){
    organization(login:"DaleStudy"){projectV2(number:28){

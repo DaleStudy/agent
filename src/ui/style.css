@@ -346,3 +346,50 @@ textarea {
   justify-content: center;
   border-bottom: var(--rule);
 }
+.candidate {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-8);
+  padding: var(--spacing-16);
+  border: var(--rule);
+  border-radius: var(--radii-md);
+  font-size: var(--font-sizes-sm);
+  line-height: 1.6;
+}
+.candidate[data-selected="true"] {
+  border-color: var(--colors-border-brand-active);
+}
+.candidate input[type="checkbox"] {
+  width: 1.2rem;
+  height: 1.2rem;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.candidate label {
+  display: grid;
+  gap: var(--spacing-4);
+  font-weight: 600;
+}
+.candidate .toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-8);
+}
+.candidate :is(textarea, select, input:not([type="checkbox"])) {
+  width: 100%;
+  font-weight: 400;
+  font-size: 1rem;
+  background: var(--paper);
+  padding: var(--spacing-8);
+  border: 1px solid var(--colors-border-neutral-active);
+  border-radius: var(--radii-sm);
+}
+.candidate :is(input, textarea, select):focus-visible {
+  outline: 2px solid var(--accent);
+}
+.compare p {
+  white-space: pre-wrap;
+  padding: var(--spacing-8);
+  background: var(--panel);
+  margin-block: var(--spacing-4) var(--spacing-12);
+}

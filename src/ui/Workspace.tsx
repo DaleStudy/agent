@@ -1,6 +1,7 @@
 import { Button, Card, HStack, Icon, Spinner, Tag, VStack } from "daleui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Detail, IssueAction, Session, Status } from "../protocol";
+import type { Choice, Detail, IssueAction, Session, Status } from "../protocol";
+import { ChangeReview } from "./ChangeReview";
 import { IssueCard, type ReviewActions } from "./IssueCard";
 import {
   createAsk,
@@ -78,7 +79,10 @@ export function Conversation({
   const last = latest && `${latest.id}-${latest.issue?.state}`;
   const previous = detail.messages.slice(0, -1).findLast((m) => m.issue?.body)?.issue;
   useEffect(() => {
-    if (last) end.current?.scrollIntoView({ block: "nearest" });
+    if (!last) return;
+    const card = end.current?.parentElement?.querySelector(".changes#current-issue");
+    if (card) card.scrollIntoView({ block: "start" });
+    else end.current?.scrollIntoView({ block: "nearest" });
   }, [last]);
   return (
     <div className="column thread" role="log" aria-label="대화">
@@ -115,15 +119,24 @@ export function Conversation({
                 ))}
               </section>
             )}
-            {message.issue && (
-              <IssueCard
-                issue={message.issue}
+            {message.issue?.changes ? (
+              <ChangeReview
+                key={message.issue.revision}
                 current={message === latest}
-                previous={
-                  previous && ["ready", "draft"].includes(previous.state) ? previous : undefined
-                }
+                issue={message.issue}
                 {...review}
               />
+            ) : (
+              message.issue && (
+                <IssueCard
+                  issue={message.issue}
+                  current={message === latest}
+                  previous={
+                    previous && ["ready", "draft"].includes(previous.state) ? previous : undefined
+                  }
+                  {...review}
+                />
+              )
             )}
           </article>
         ),
@@ -245,7 +258,7 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
     setLoadError("");
   }
 
-  async function decide(action: IssueAction) {
+  async function decide(action: IssueAction, choices?: Choice[]) {
     if (!latest?.issue || busy) return;
     setBusy(true);
     setActionError("");
@@ -253,7 +266,12 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
       await request(`/api/sessions/${id}/issue`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: latest.id, action }),
+        body: JSON.stringify({
+          message: latest.id,
+          action,
+          revision: latest.issue.revision,
+          choices,
+        }),
       });
     } catch (error) {
       if (error instanceof SignedOut || error instanceof SessionUnavailable) {
@@ -416,7 +434,7 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
               <VStack gap="16">
                 <Mark />
                 <h2>무엇이 궁금하세요?</h2>
-                <p>공개 저장소를 조사하거나 이슈 초안을 만들 수 있어요.</p>
+                <p>공개 저장소를 조사하고 이슈를 작성하거나 정리할 수 있어요.</p>
                 <Button
                   variant="outline"
                   onClick={() => {
@@ -435,6 +453,15 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
                   }}
                 >
                   커피챗 신청 안내 개선 이슈 작성
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setDraft("6개월 이상 활동이 없는 이슈 중 정리할 후보를 찾아 줘");
+                    input.current?.focus();
+                  }}
+                >
+                  오래된 이슈 정리하기
                 </Button>
               </VStack>
             </div>
