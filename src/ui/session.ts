@@ -1,4 +1,4 @@
-import { type Detail, MAX_NEURONS, type Overview, type Session } from "../protocol";
+import { type Detail, MAX_NEURONS, type Overview, type Session, textFileName } from "../protocol";
 
 export type Snapshot = { overview: Overview; detail?: Detail };
 export class SignedOut extends Error {}
@@ -76,6 +76,21 @@ export function watchSession(
   void refresh();
   if (id) connect();
   return { refresh, close };
+}
+
+export function attachmentError(files: File[]) {
+  if (files.length > 4 || files.reduce((sum, f) => sum + f.size, 0) > 4 * 1024 * 1024)
+    return "파일은 최대 4개, 합계 4MB까지 첨부해 주세요.";
+  for (const file of files) {
+    if (!file.size) return "빈 파일은 첨부할 수 없어요.";
+    if (/^image\/(png|jpeg|webp)$/.test(file.type) || /\.(png|jpe?g|webp)$/i.test(file.name)) {
+      if (file.size > 2 * 1024 * 1024) return "이미지는 한 장당 2MB까지 첨부해 주세요.";
+    } else {
+      if (!textFileName.test(file.name)) return "PNG, JPEG, WebP 또는 텍스트 파일을 첨부해 주세요.";
+      if (file.size > 65536) return "텍스트 파일은 하나당 64KB까지 첨부해 주세요.";
+    }
+  }
+  return "";
 }
 
 export function createAsk() {

@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import type { Attachment } from "../protocol";
+import { type Attachment, textFileName } from "../protocol";
 
 export type Upload = { meta: Attachment; bytes: Uint8Array };
 export const fileKey = (session: string, id: string) => `${session}/files/${id}`;
@@ -29,11 +29,7 @@ export async function uploads(request: Request) {
           ? "image/webp"
           : "text/plain";
     if (type === "text/plain") {
-      if (
-        !/\.(txt|md|log|json|csv|yaml|yml|ts|js|py|css|html)$/i.test(value.name) ||
-        value.size > 65536 ||
-        bytes.includes(0)
-      )
+      if (!textFileName.test(value.name) || value.size > 65536 || bytes.includes(0))
         throw new Error();
       new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     }

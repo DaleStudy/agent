@@ -189,6 +189,7 @@ export interface Pull {
 
 export type Folder = "inbox" | "archive" | "all" | "trash";
 export type SessionAction = "rename" | "archive" | "unarchive" | "trash" | "restore";
+export const textFileName = /\.(txt|md|log|json|csv|yaml|yml|ts|js|py|css|html)$/i;
 export type Attachment = { id: string; name: string; type: string; size: number };
 export const kinds = [
   "저장소 조사",
