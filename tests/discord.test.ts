@@ -428,3 +428,91 @@ it("selects tools for implicit conversation requests and asks when the target is
   expect(question.text).toContain("어떤 채널");
   expect(question.issue).toBeUndefined();
 });
+
+const searchTool = { name: "search_issues", arguments: { repo: "daleui", terms: ["focus"] } };
+it("combines observed messages with scoped GitHub searches in a single read-only conversation", async () => {
+  const fetcher = vi.fn(async (_url: string, _init: RequestInit) =>
+    Response.json({
+      items: [{ number: 7, title: "Restore focus", body: "keyboard", state: "open" }],
+      total_count: 1,
+    }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const { run, ask } = planner(
+    { intent: "tools" },
+    messagesTool,
+    searchTool,
+    "포커스 문제 [1]는 이미 보고됐어요 [2].",
+  );
+  const result = await ask("디자인시스템 채팅에서 나온 문제를 daleui 이슈와 대조해 줘");
+  expect(result.text).toContain("이미 보고");
+  expect(result.issue).toBeUndefined();
+  expect(result.sources.map((s) => s.url)).toEqual([
+    expect.stringContaining("discord.com/channels/"),
+    "https://github.com/DaleStudy/daleui/issues/7",
+  ]);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  const [url, init] = fetcher.mock.calls[0];
+  expect(new URL(url).searchParams.get("q")).toBe(
+    "repo:DaleStudy/daleui is:issue in:title,body,comments focus",
+  );
+  expect(init.method).toBe("GET");
+  expect(JSON.stringify(run.mock.calls.at(-1))).toContain("Restore focus");
+  expect(result.neurons).toBe(16);
+});
+
+it.each([
+  { repo: "other", terms: ["focus"] },
+  { repo: "daleui", terms: ["org:another"] },
+  { repo: "daleui", terms: ["OR", "focus"] },
+  { repo: "daleui", terms: [channel] },
+  { repo: "daleui", terms: ["focus"], method: "POST" },
+])("rejects out-of-scope search inputs without contacting GitHub: %o", async (args) => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const result = await planner(messagesTool, { name: "search_issues", arguments: args }).ask(
+    "Discord 채널 내용을 이슈와 대조해 줘",
+  );
+  expect(result.text).toContain("확인하지 못했어요");
+  expect(result.sources).toHaveLength(1);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+it("distinguishes an empty search from failure and never drafts for negative requests", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ total_count: 0, items: [] }))
+    .mockResolvedValueOnce(new Response(null, { status: 403 }));
+  vi.stubGlobal("fetch", fetcher);
+  const question = "Discord 채널에서 GitHub 이슈로 등록되지 않은 문제를 찾아줘";
+  const empty = await planner(messagesTool, searchTool, "이 검색에서는 찾지 못했어요 [1].").ask(
+    question,
+  );
+  expect(empty.text).toContain("0건 중 0건");
+  expect(empty.issue).toBeUndefined();
+  const failed = await planner(messagesTool, searchTool).ask(question);
+  expect(failed.text).toContain("등록 여부는 확인하지 못했어요");
+  expect(failed.text).not.toContain("0건");
+  expect(failed.issue).toBeUndefined();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+it("stops repeated or excessive reads and denies unrequested drafts", async () => {
+  const ask = "Discord 채널 최근 대화를 요약해 줘";
+  const repeat = await planner(messagesTool, {
+    name: "read_messages",
+    arguments: { limit: 1, channel },
+  }).ask(ask);
+  expect(repeat.text).toContain("반복");
+  const many = await planner(
+    ...Array.from({ length: 6 }, (_, i) => ({
+      name: "read_messages",
+      arguments: { channel, limit: i + 1 },
+    })),
+  ).ask(ask);
+  expect(many.text).toContain("한도");
+  expect(many.sources).toHaveLength(2);
+  const malicious = await planner(messagesTool, {
+    name: "draft_message",
+    arguments: { channel, body: "send" },
+  }).ask(ask);
+  expect(malicious.issue).toBeUndefined();
+});

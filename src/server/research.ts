@@ -2,6 +2,7 @@ import { MAX_NEURONS, type Message, type Source } from "../protocol";
 import { catalogPath, type PublicRepo as Repository } from "./auth";
 import { discordChat, discordRequest } from "./discord-chat";
 import { activeIssue, draftRequest, prepareIssue } from "./issue-draft";
+import { issueSearch } from "./issue-search";
 import { manageIssues } from "./manage";
 import { metrics, model } from "./metrics";
 import { addressedPull, type CodeContext, preparePull } from "./pull";
@@ -311,14 +312,16 @@ export async function research(
     return answer.trim();
   }
 
+  let verified: Repository[] | undefined;
   async function repositories() {
+    if (verified) return verified;
     step("DaleStudy 공개 저장소 목록 조회");
     if (!catalog) {
       const response = await github(catalogPath);
       if (!response.ok) throw new TaskError("DaleStudy 공개 저장소를 찾지 못했습니다.");
       catalog = await response.json<Repository[]>();
     } else stats.github++;
-    return catalog.filter(
+    verified = catalog.filter(
       (r) =>
         r.private === false &&
         r.owner.login === "DaleStudy" &&
@@ -326,21 +329,31 @@ export async function research(
         safePath(r.name) &&
         safePath(r.default_branch),
     );
+    return verified;
   }
 
   async function runTools() {
     stats.kind = "Discord 조회";
     const writingIssue =
-      /이슈.{0,20}(초안|작성|만들|등록|생성)|draft (?:a |an )?(?:github )?issue/i.test(question);
-    const answer = await discordChat(
+      /이슈(?:를|로)?\s*(?:초안|(?:작성|등록|생성)(?:해|하자|하기)|만들어)|draft (?:a |an )?(?:github )?issue/i.test(
+        question,
+      );
+    const { complete, ...answer } = await discordChat(
       { preview, token: discordToken },
       messages,
       ask,
       step,
       signal,
       writingIssue,
+      issueSearch(repositories, github, (repo) => {
+        stats.repo = repo;
+      }),
     );
-    if (!writingIssue || !answer.sources.some((s) => /\/channels\/\d+\/\d+\/\d+$/.test(s.url)))
+    if (
+      !writingIssue ||
+      !complete ||
+      !answer.sources.some((s) => /\/channels\/\d+\/\d+\/\d+$/.test(s.url))
+    )
       return { ...answer, neurons: Math.ceil(neurons ?? MAX_NEURONS) };
 
     const repos = await repositories();
