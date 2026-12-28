@@ -19,6 +19,8 @@ it("offers scoped MCP discovery, thread reads and drafts without exposing a live
       "list_members",
       "read_messages",
       "draft_message",
+      "draft_thread",
+      "draft_reaction",
     ]);
     const channels = await tools.call("list_channels", {});
     expect(channels).not.toContain(other);
@@ -591,5 +593,37 @@ it("uses role membership alongside forum activity without publishing or inventin
   expect(result.text).toContain("댓글");
   expect(JSON.stringify(run.mock.calls.at(-1))).toContain("100000000000000902");
   expect(result.issue).toBeUndefined();
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it("offers only a preview of the requested thread or reaction, bound to the message link", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const link = `https://discord.com/channels/${discordGuild}/${channel}/100000000000000101`;
+  const input = { channel, message: "100000000000000101", emoji: "👍" };
+  const reaction = { name: "draft_reaction", arguments: input };
+  const approve = await planner(reaction).ask(`${link} 이 메시지에 👍 반응 달아 줘`);
+  expect(approve.issue).toMatchObject({
+    state: "ready",
+    discord: {
+      action: { kind: "reaction", original: { content: expect.stringContaining("키보드") } },
+    },
+  });
+  const forged = await planner({
+    ...reaction,
+    arguments: { ...input, message: "100000000000000102" },
+  }).ask(`${link} 여기에 👍 반응 추가해 줘`);
+  expect(forged.issue).toBeUndefined();
+  const read = await planner(reaction).ask(`${link} 이 메시지에 어떤 반응이 달렸어?`);
+  expect(read.issue).toBeUndefined();
+  const thread = await planner({
+    name: "draft_thread",
+    arguments: { channel: forum, title: "다음 모임", body: "안건" },
+  }).ask("Discord 블로그 스터디에 다음 모임 스레드를 열어 줘. 본문은 안건");
+  expect(thread.issue).toMatchObject({
+    state: "ready",
+    body: "안건",
+    discord: { action: { kind: "thread", title: "다음 모임" } },
+  });
   expect(fetcher).not.toHaveBeenCalled();
 });

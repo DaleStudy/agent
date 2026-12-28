@@ -10,7 +10,7 @@ export const postQuery = z.strictObject({
   author: z.string().trim().min(1).max(80).optional(),
 });
 const person = z.object({ id, username: z.string(), global_name: z.string().nullish() });
-const reaction = z.object({
+export const reaction = z.object({
   emoji: z.object({ name: z.string().nullable(), id: id.nullish() }),
   count: z.number().int().nonnegative(),
 });

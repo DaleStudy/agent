@@ -126,3 +126,23 @@ it("distinguishes an unknown role from denied member access and refuses another 
   expect(fetcher.mock.calls.every(([url]) => !url.includes("/members"))).toBe(true);
   await expect(call("list_members", { role })).rejects.toThrow(/권한/);
 });
+
+it("keeps reaction counts on a message without returning member profiles", async () => {
+  const thread = topics[0];
+  mock(({ pathname }) =>
+    pathname.includes("/messages")
+      ? [
+          {
+            channel_id: thread,
+            id: thread,
+            author: { username: "민지", email: "private" },
+            content: "글",
+            reactions: [{ emoji: { name: "👍" }, count: 4, me: false }],
+          },
+        ]
+      : topic(thread),
+  );
+  const rows = await call("read_messages", { channel: thread, anchor: thread });
+  expect(rows[0].reactions).toEqual([{ emoji: { name: "👍" }, count: 4 }]);
+  expect(rows[0].author).toEqual({ username: "민지" });
+});

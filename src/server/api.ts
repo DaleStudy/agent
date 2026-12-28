@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { IssueProposal } from "../protocol";
 import { type AuthEnv, authenticate, authRoute, type Identity, issueToken } from "./auth";
 import { DiscordDenied, postDiscord } from "./discord";
+import { ThreadCreated } from "./discord-actions";
 import { fileKey, type Upload, uploads } from "./files";
 import { publish } from "./issue-publish";
 import { decideChanges } from "./manage-review";
@@ -192,16 +193,16 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
           }))
         )
           return conflict();
-        await agent.issueChanged(current.id, "Discord 전송 확인 종료");
+        await agent.issueChanged(current.id, "Discord 실행 확인 종료");
         return new Response(null, { status: 202 });
       }
       const simulated = env.PREVIEW === "true";
       if (!cancel && (Date.now() - current.updated > 900000 || (!simulated && !env.DISCORD_TOKEN)))
-        return error(409, "승인 기한 또는 Discord 연결을 확인한 뒤 새 문안을 요청해 주세요.");
+        return error(409, "승인 기한 또는 Discord 연결을 확인한 뒤 새 검토안을 요청해 주세요.");
       const claim: IssueProposal = { ...issue, state: cancel ? "cancelled" : "publishing" };
       if (!(await store.transition(id, current.id, issue, claim))) return conflict();
       if (cancel) {
-        await agent.issueChanged(current.id, "Discord 전송 취소");
+        await agent.issueChanged(current.id, "Discord 실행 취소");
         return new Response(null, { status: 202 });
       }
       let result: IssueProposal;
@@ -209,23 +210,31 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
         const sent = simulated ? undefined : await postDiscord(issue, env.DISCORD_TOKEN as string);
         result = { ...claim, state: "published", simulated, discord: { ...issue.discord, sent } };
       } catch (err) {
-        result = {
-          ...claim,
-          state: "cancelled",
-          problem:
-            err instanceof DiscordDenied
-              ? "Discord에서 요청을 거절했어요. 대상과 권한을 확인해 주세요."
-              : "전송 결과를 알 수 없어요. 채널에서 먼저 확인해 주세요. 자동 재전송하지 않아요.",
-        };
+        result =
+          err instanceof ThreadCreated
+            ? {
+                ...claim,
+                state: "published",
+                discord: { ...issue.discord, sent: err.id },
+                problem: err.message,
+              }
+            : {
+                ...claim,
+                state: "cancelled",
+                problem:
+                  err instanceof DiscordDenied
+                    ? err.message || "Discord에서 요청을 거절했어요. 대상과 권한을 확인해 주세요."
+                    : "전송 결과를 알 수 없어요. 채널에서 먼저 확인해 주세요. 자동 재전송하지 않아요.",
+              };
       }
       if (!(await store.transition(id, current.id, claim, result))) return conflict();
       await agent.issueChanged(
         current.id,
         result.problem
-          ? "Discord 전송 결과 확인 필요"
+          ? "Discord 실행 결과 확인 필요"
           : simulated
-            ? "Discord 모의 전송 완료"
-            : "Discord 전송 완료",
+            ? "Discord 모의 실행 완료"
+            : "Discord 실행 완료",
       );
       return new Response(null, { status: 202 });
     }

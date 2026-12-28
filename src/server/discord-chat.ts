@@ -49,6 +49,7 @@ export function discordRequest(messages: Message[]) {
     )
   )
     return true;
+  if (/(?:스레드|포럼 글).{0,20}(?:열어|만들어|생성해)/.test(last)) return true;
   if (/역할(?:에|별|의|을)?\s*(?:속한|멤버|가진|목록)|포럼\s*글/.test(last)) return true;
   if (/디스코드|\bdiscord\b/i.test(last)) {
     return (
@@ -114,11 +115,29 @@ export async function discordChat(
         return list(channels);
       const orderByMention = (items: typeof channels) =>
         items.sort((a, b) => Number(question.includes(b.name)) - Number(question.includes(a.name)));
+      const priorAction = prior?.state === "ready" ? prior.discord?.action : undefined;
+      const threadRequest =
+        /(?:스레드(?!에)|포럼\s*글).{0,40}(?:열어|만들|생성|시작|작성|올려)|(?:create|start|open).{0,20}thread/i.test(
+          question,
+        );
+      const reactionRequest =
+        /(?:반응|리액션|이모지).{0,24}(?:추가|달아|남겨|붙여|눌러)|(?:👍|❤️|✅|\p{Extended_Pictographic}).{0,12}(?:달아|남겨|눌러)|react to|add .{0,12}reaction/iu.test(
+          question,
+        );
+      const requestedTool = threadRequest
+        ? "draft_thread"
+        : reactionRequest
+          ? "draft_reaction"
+          : priorAction
+            ? `draft_${priorAction.kind}`
+            : "draft_message";
       const requestedDraft =
         !summarizeForIssue &&
-        (/보내|보낼|전송해|게시해|올려|공유해|초안|문안|써\s*줘|(?:답글|답장|공지|메시지).{0,24}작성|write|post|send|reply/i.test(
-          question,
-        ) ||
+        (threadRequest ||
+          reactionRequest ||
+          /보내|보낼|전송해|게시해|올려|공유해|초안|문안|써\s*줘|(?:답글|답장|공지|메시지).{0,24}작성|write|post|send|reply/i.test(
+            question,
+          ) ||
           prior?.state === "ready");
       const recall = !link && !previous?.issue && previous?.sources.length ? previous : undefined;
       const resume = recall && refersToResults(question, recall);
@@ -127,6 +146,7 @@ export async function discordChat(
           !resume &&
           '직전 조사 결과를 이어서 정리하거나 범위를 좁히려면 첫 호출로 {"name":"recall_sources","arguments":{}}를 사용하세요. 다른 대상을 새로 조회할 때는 사용하지 마세요.',
         `오늘(한국): ${new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)}`,
+        link && `사용자가 고정한 대상 channel=${link[2]} message=${link[3] ?? "없음"}`,
         `도구: ${tools.catalog}`,
         searchIssues &&
           'search_issues는 DaleStudy 공개 저장소 이슈를 검색합니다. 예시 {"name":"search_issues","arguments":{"repo":"daleui","terms":["focus"]}}. 서비스와 비교가 필요할 때 짧은 주제어 1~3개만 사용하세요. 메시지 원문과 사용자 정보는 검색어로 보내지 마세요.',
@@ -144,8 +164,8 @@ export async function discordChat(
         "조회 결과를 보고 다음 도구를 고르세요. GitHub와 대조할 때는 대화에서 주제어를 골라 이슈를 검색하세요. 같은 호출은 반복하지 마세요. 모호하면 구체적으로 되물으세요.",
         answerRules,
         requestedDraft
-          ? "요청한 문안만 draft_message로 작성하세요. 답글은 reply에 원문 ID가 필요합니다."
-          : "draft_message는 사용할 수 없습니다.",
+          ? `사용자가 요청한 변경을 ${requestedTool}로 검토하게 하세요. 답글은 reply에, 반응은 message에 원문 ID를 복사합니다. 새 스레드는 사용자 지정 원문이 없으면 message를 생략하세요. 제목, 문안이나 이모지를 사용자가 지정하면 그대로 사용하세요.`
+          : "조회 전용입니다. draft 도구는 사용할 수 없습니다.",
         summarizeForIssue && "이슈에 필요한 사실만 요약하고 개인 식별 정보는 제거하세요.",
       ]
         .filter(Boolean)
@@ -328,19 +348,43 @@ export async function discordChat(
           );
           continue;
         }
-        if (next.name !== "draft_message" || !requestedDraft)
+        if (next.name !== requestedTool || !requestedDraft)
           return { text: "어느 Discord 채널에서 어떤 내용을 확인할까요?", sources };
+        if (next.name !== "draft_message") {
+          const original = next.arguments.message;
+          if (link && (next.arguments.channel !== link[2] || original !== link[3]))
+            throw new DiscordDenied();
+          if (
+            !link &&
+            original &&
+            typeof original === "string" &&
+            typeof next.arguments.channel === "string" &&
+            !(
+              priorAction?.original?.id === original &&
+              prior?.discord?.channel === next.arguments.channel
+            ) &&
+            ![...sources, ...(previous?.sources ?? [])].some(
+              (s) => s.url === discordLink(next.arguments.channel as string, original),
+            )
+          )
+            return finish("대상 메시지의 Discord 원문 링크를 알려 주세요.");
+        }
         if (
+          next.name === "draft_message" &&
           link &&
           (next.arguments.channel !== link[2] ||
             (link[3] && /답글|답장|reply/i.test(question) && next.arguments.reply !== link[3]))
         )
           throw new DiscordDenied();
-        if (/답글|답장|reply/i.test(question) && !next.arguments.reply)
+        if (
+          next.name === "draft_message" &&
+          /답글|답장|reply/i.test(question) &&
+          !next.arguments.reply
+        )
           return { text: "답글을 달 원본 메시지 링크를 알려 주세요.", sources };
         const proposal = draft.parse(JSON.parse(await call(next.name, next.arguments)));
         return {
-          text: "전송할 채널과 문안을 확인해 주세요. 아직 보내지 않았어요.",
+          text: "대상과 내용을 확인해 주세요. 승인 전에는 실행하지 않아요.",
           sources,
           issue: {
             request: question,

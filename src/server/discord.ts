@@ -2,7 +2,15 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { discordGuild, type IssueProposal } from "../protocol";
-import { listMembers, listPosts, memberQuery, postQuery } from "./discord-activity";
+import {
+  action,
+  executeAction,
+  reactionDraft,
+  reactionInput,
+  threadDraft,
+  threadInput,
+} from "./discord-actions";
+import { listMembers, listPosts, memberQuery, postQuery, reaction } from "./discord-activity";
 import { type Channel, channel, channels, DiscordDenied, id } from "./discord-data";
 
 export { DiscordDenied } from "./discord-data";
@@ -12,12 +20,14 @@ export const message = z.object({
   author: z.object({ username: z.string() }),
   content: z.string(),
   timestamp: z.string().optional(),
+  reactions: z.array(reaction).optional(),
 });
 export const target = z.object({
   channel: id,
   name: z.string(),
   reply: id.optional(),
   archived: z.boolean().optional(),
+  action: action.optional(),
 });
 function publicThread(thread: Channel, parents: Channel[]) {
   return (
@@ -61,10 +71,10 @@ export class Discord {
     readonly access: Access,
     private signal: AbortSignal,
   ) {}
-  async request(path: string, body?: unknown) {
+  async request(path: string, body?: unknown, method = body ? "POST" : "GET") {
     if (this.access.preview || !this.access.token) throw new DiscordDenied();
     const response = await fetch(`https://discord.com/api/v10${path}`, {
-      method: body ? "POST" : "GET",
+      method,
       headers: {
         Authorization: `Bot ${this.access.token.trim()}`,
         "Content-Type": "application/json",
@@ -85,6 +95,7 @@ export class Discord {
       if (response.status >= 400 && response.status < 500) throw new DiscordDenied();
       throw new Error("Discord 응답을 확인할 수 없어요.");
     }
+    if (response.status === 204) return;
     return response.json<unknown>();
   }
   async list() {
@@ -179,7 +190,11 @@ export class Discord {
     const rooms = await this.list();
     const root = rooms.find((c) => c.id === value);
     if (root) return root;
-    if (this.access.preview && value === thread) return (await this.threads())[0];
+    if (this.access.preview) {
+      const item = (await this.threads()).find((t) => t.id === value);
+      if (!item) throw new DiscordDenied();
+      return item;
+    }
     const found = channel.safeParse(await this.request(`/channels/${value}`)).data;
     if (!found || found.id !== value || !publicThread(found, rooms)) throw new DiscordDenied();
     return found;
@@ -196,6 +211,7 @@ export class Discord {
             channel_id: value,
             author: { username: "민지" },
             content: "키보드로 버튼에 포커스하면 테두리가 사라져요.",
+            reactions: [{ emoji: { name: "👍" }, count: 3, me: false }],
           },
           {
             id: "100000000000000102",
@@ -335,6 +351,23 @@ export async function withDiscord<T>(
     ({ channel, reply, body }) =>
       result(async () => ({ destination: await discord.destination(channel, reply), body })),
   );
+  server.registerTool(
+    "draft_thread",
+    {
+      description:
+        "공개 스레드 또는 포럼 글 생성 검토안. channel, title, body 필수. 특정 원문에서 시작할 때만 message ID 포함",
+      inputSchema: threadInput,
+    },
+    (input) => result(() => threadDraft(discord, input)),
+  );
+  server.registerTool(
+    "draft_reaction",
+    {
+      description: "지정한 원문에 유니코드 이모지 반응 한 개를 추가할 검토안. message는 메시지 ID",
+      inputSchema: reactionInput,
+    },
+    (input) => result(() => reactionDraft(discord, input)),
+  );
   const [a, b] = InMemoryTransport.createLinkedPair();
   try {
     await Promise.all([client.connect(a), server.connect(b)]);
@@ -368,6 +401,8 @@ export async function postDiscord(issue: IssueProposal, token: string) {
   const destination = target.parse(issue.discord);
   if (!issue.body || issue.body.length > 2000 || !issue.revision) throw new DiscordDenied();
   const discord = new Discord({ token, preview: false }, AbortSignal.timeout(30000));
+  if (destination.action)
+    return executeAction(discord, destination, destination.action, issue.body);
   const room = await discord.destination(destination.channel, destination.reply);
   if (room.name !== destination.name || room.archived !== destination.archived)
     throw new DiscordDenied();
