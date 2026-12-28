@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { IssueProposal } from "../protocol";
 import { type AuthEnv, authenticate, authRoute, type Identity, issueToken } from "./auth";
 import { community } from "./community";
+import { DiscordDenied, postDiscord } from "./discord";
 import { fileKey, type Upload, uploads } from "./files";
 import { publish } from "./issue-publish";
 import { decideChanges } from "./manage-review";
@@ -13,6 +14,7 @@ import { Store } from "./store";
 type Resources = {
   DB: D1Database;
   COMMUNITY?: Fetcher;
+  DISCORD_TOKEN?: string;
   AI: Ai;
   PATCHES: R2Bucket;
   SESSIONS: DurableObjectNamespace<ResearchSession>;
@@ -109,6 +111,7 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
       sessions,
       ...usage,
       preview: env.PREVIEW === "true",
+      discord: env.PREVIEW === "true" || !!env.DISCORD_TOKEN,
       community: env.PREVIEW === "true" || !!env.COMMUNITY,
     });
   }
@@ -173,6 +176,70 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
     const issue = current?.issue;
     const conflict = () => error(409, "최신 작업 상태를 확인한 뒤 다시 시도해 주세요.");
     if (!current || !issue || decision?.message !== `${current.id}-reply`) return conflict();
+    if (issue.discord) {
+      const input = z
+        .strictObject({
+          message: z.string(),
+          revision: z.uuid(),
+          action: z.enum(["approve", "cancel"]),
+        })
+        .safeParse(decision);
+      if (
+        !input.success ||
+        !["ready", "publishing"].includes(issue.state) ||
+        issue.revision !== input.data.revision ||
+        !issue.body ||
+        issue.draftOnly
+      )
+        return conflict();
+      const cancel = input.data.action === "cancel";
+      if (issue.state === "publishing") {
+        if (!cancel || Date.now() - current.updated < 120000) return conflict();
+        if (
+          !(await store.transition(id, current.id, issue, {
+            ...issue,
+            state: "cancelled",
+            problem: "전송 확인을 종료했어요. 실제 게시 여부는 채널에서 확인해 주세요.",
+          }))
+        )
+          return conflict();
+        await agent.issueChanged(current.id, "Discord 전송 확인 종료");
+        return new Response(null, { status: 202 });
+      }
+      const simulated = env.PREVIEW === "true";
+      if (!cancel && (Date.now() - current.updated > 900000 || (!simulated && !env.DISCORD_TOKEN)))
+        return error(409, "승인 기한 또는 Discord 연결을 확인한 뒤 새 문안을 요청해 주세요.");
+      const claim: IssueProposal = { ...issue, state: cancel ? "cancelled" : "publishing" };
+      if (!(await store.transition(id, current.id, issue, claim))) return conflict();
+      if (cancel) {
+        await agent.issueChanged(current.id, "Discord 전송 취소");
+        return new Response(null, { status: 202 });
+      }
+      let result: IssueProposal;
+      try {
+        const sent = simulated ? undefined : await postDiscord(issue, env.DISCORD_TOKEN as string);
+        result = { ...claim, state: "published", simulated, discord: { ...issue.discord, sent } };
+      } catch (err) {
+        result = {
+          ...claim,
+          state: "cancelled",
+          problem:
+            err instanceof DiscordDenied
+              ? "Discord에서 요청을 거절했어요. 대상과 권한을 확인해 주세요."
+              : "전송 결과를 알 수 없어요. 채널에서 먼저 확인해 주세요. 자동 재전송하지 않아요.",
+        };
+      }
+      if (!(await store.transition(id, current.id, claim, result))) return conflict();
+      await agent.issueChanged(
+        current.id,
+        result.problem
+          ? "Discord 전송 결과 확인 필요"
+          : simulated
+            ? "Discord 모의 전송 완료"
+            : "Discord 전송 완료",
+      );
+      return new Response(null, { status: 202 });
+    }
     if (issue.changes || issue.pull) {
       const token = env.PREVIEW === "true" ? null : await issueToken(request, env);
       if (!token && env.PREVIEW !== "true") return error(401, "로그인이 필요합니다.");

@@ -1,0 +1,241 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { discordGuild, type IssueProposal } from "../src/protocol";
+import { postDiscord, withDiscord } from "../src/server/discord";
+import { research } from "../src/server/research";
+
+const channel = "1280152682044063837";
+const other = "1311819804335935558";
+const signal = new AbortController().signal;
+afterEach(() => vi.unstubAllGlobals());
+it("offers scoped MCP discovery, thread reads and drafts without exposing a live send tool", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  await withDiscord({ preview: true, token: "ignored" }, signal, async (tools) => {
+    expect(tools.names).toEqual([
+      "list_channels",
+      "list_threads",
+      "read_messages",
+      "draft_message",
+    ]);
+    const channels = await tools.call("list_channels", {});
+    expect(channels).not.toContain(other);
+    expect(channels).toContain(channel);
+    const threads = await tools.call("list_threads", { channel });
+    expect(threads).toContain("버튼");
+    expect(await tools.call("read_messages", { channel, limit: 3 })).toContain("키보드");
+    await expect(tools.call("read_messages", { channel: other })).rejects.toThrow();
+    await expect(tools.call("read_messages", { channel: "../users/@me" })).rejects.toThrow();
+    await expect(
+      tools.call("draft_message", { channel, body: "a".repeat(2001) }),
+    ).rejects.toThrow();
+    await expect(tools.call("send_message", { channel, body: "send" })).rejects.toThrow();
+  });
+  expect(fetcher).not.toHaveBeenCalled();
+});
+it("routes a natural request through tools and cites only retrieved messages", async () => {
+  const run = vi
+    .fn()
+    .mockResolvedValueOnce({
+      response: JSON.stringify({ name: "read_messages", arguments: { channel, limit: 5 } }),
+      usage: { neurons: 3 },
+    })
+    .mockResolvedValueOnce({ response: "키보드 개선 [1]", usage: { neurons: 4 } });
+  const steps: string[] = [];
+  const result = await research(
+    { run } as unknown as Ai,
+    [{ role: "user", id: "1", text: "Discord 달레UI 채널의 최근 대화를 요약해 줘", sources: [] }],
+    (s) => steps.push(s),
+    signal,
+    undefined,
+    true,
+  );
+  expect(result.text).toContain("키보드 개선");
+  expect(result.neurons).toBe(7);
+  expect(steps.join(" ")).toContain("read_messages");
+  expect(result.sources.length).toBeGreaterThan(0);
+  expect(steps.join(" ")).not.toContain("저장소 목록");
+});
+it("invalidates a channel that is no longer allowed before a real write", async () => {
+  const fetcher = vi.fn(async () => Response.json([]));
+  vi.stubGlobal("fetch", fetcher);
+  const issue: IssueProposal = {
+    request: "공지",
+    board: false,
+    repo: "",
+    state: "ready",
+    draftOnly: false,
+    body: "공지",
+    revision: crypto.randomUUID(),
+    discord: { channel: other, name: "private" },
+  };
+  await expect(postDiscord(issue, "token")).rejects.toThrow();
+  expect(
+    fetcher.mock.calls.every((args: unknown[]) => (args[1] as RequestInit)?.method !== "POST"),
+  ).toBe(true);
+});
+it("binds a reply to its target and suppresses all pings", async () => {
+  const message = "123456789012345678";
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") return Response.json({ channel_id: channel, id: message });
+    if (url.endsWith("/channels"))
+      return Response.json([
+        { id: channel, name: "design", type: 0, guild_id: discordGuild, permission_overwrites: [] },
+      ]);
+    if (url.endsWith("/roles")) return Response.json([{ id: discordGuild, permissions: "66560" }]);
+    return Response.json({
+      id: message,
+      channel_id: channel,
+      author: { username: "abc" },
+      content: "질문",
+    });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const issue: IssueProposal = {
+    request: "답장",
+    board: false,
+    repo: "",
+    state: "ready",
+    draftOnly: false,
+    body: "@everyone",
+    revision: crypto.randomUUID(),
+    discord: { channel, name: "design", reply: message },
+  };
+  expect(await postDiscord(issue, "token")).toBe(message);
+  const posted = fetcher.mock.calls.filter(([, init]) => init?.method === "POST");
+  expect(posted).toHaveLength(1);
+  expect(JSON.parse(String(posted[0][1]?.body))).toMatchObject({
+    content: "@everyone",
+    enforce_nonce: true,
+    allowed_mentions: { parse: [], replied_user: false },
+    message_reference: { message_id: message, fail_if_not_exists: true },
+  });
+});
+
+it("does not expose private channels or their active threads even when the bot can read them", async () => {
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/roles")) return Response.json([{ id: discordGuild, permissions: "66560" }]);
+    if (url.endsWith("/channels"))
+      return Response.json([
+        {
+          id: channel,
+          name: "hidden",
+          type: 0,
+          permission_overwrites: [{ id: discordGuild, deny: "1024", allow: "0" }],
+        },
+        {
+          id: "1229860988170403901",
+          name: "no history",
+          type: 0,
+          permission_overwrites: [{ id: discordGuild, deny: "65536", allow: "0" }],
+        },
+        { id: other, name: "admin", type: 0, permission_overwrites: [] },
+      ]);
+    return Response.json({
+      threads: [
+        {
+          id: "100000000000000011",
+          type: 11,
+          name: "hidden thread",
+          guild_id: discordGuild,
+          parent_id: channel,
+        },
+      ],
+    });
+  });
+  await withDiscord({ preview: false, token: "token" }, signal, async (tools) => {
+    expect(await tools.call("list_channels", {})).toBe("[]");
+    expect(await tools.call("list_threads", {})).toBe("[]");
+    await expect(tools.call("read_messages", { channel })).rejects.toThrow();
+  });
+});
+
+it("uses Discord as evidence for a GitHub draft without passing message text to search or posting", async () => {
+  const fetcher = vi.fn(async (url: string) => {
+    if (url.includes("/orgs/"))
+      return Response.json([
+        { name: "agent", private: false, default_branch: "main", owner: { login: "DaleStudy" } },
+      ]);
+    if (url.includes("/search/issues")) return Response.json({ items: [] });
+    if (url.includes("/git/trees/")) return Response.json({ tree: [] });
+    return new Response(null, { status: 404 });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const run = vi
+    .fn()
+    .mockResolvedValueOnce({ response: "키보드 포커스 개선", usage: { neurons: 3 } })
+    .mockResolvedValueOnce({
+      response: JSON.stringify({
+        title: "포커스",
+        answers: { 배경: "테스트", "할 일": "보완", "완료 조건": "확인" },
+      }),
+      usage: { neurons: 4 },
+    });
+  const text = `https://discord.com/channels/${discordGuild}/${channel} 이 대화로 DaleStudy/agent 이슈 초안 작성해 줘`;
+  const answer = await research(
+    { run } as unknown as Ai,
+    [{ role: "user", id: "1", text, sources: [] }],
+    vi.fn(),
+    signal,
+    undefined,
+    true,
+  );
+  expect(answer.issue).toMatchObject({ repo: "agent", state: "draft", draftOnly: true });
+  expect(JSON.stringify(run.mock.calls[1])).toContain("키보드 포커스 개선");
+  expect(answer.sources[0]).toMatchObject({ simulated: true });
+  expect(
+    fetcher.mock.calls.every(
+      ([url]) =>
+        url.startsWith("https://api.github.com/") && !decodeURIComponent(url).includes("키보드"),
+    ),
+  ).toBe(true);
+});
+
+it("pins a reply to the supplied link and keeps a Discord issue request in GitHub", async () => {
+  const { discordRequest, discordChat } = await import("../src/server/discord-chat");
+  const text = `https://discord.com/channels/${discordGuild}/${channel}/100000000000000101 여기에 답글 작성`;
+  const history = [{ role: "user" as const, id: "1", text, sources: [] }];
+  const ask = vi.fn(async () =>
+    JSON.stringify({
+      name: "draft_message",
+      arguments: { channel, reply: "100000000000000102", body: "확인했습니다" },
+    }),
+  );
+  expect(
+    (await discordChat({ preview: true }, history, ask, vi.fn(), signal)).issue,
+  ).toBeUndefined();
+  ask.mockResolvedValueOnce(
+    JSON.stringify({
+      name: "draft_message",
+      arguments: { channel, reply: "100000000000000101", body: "확인했습니다" },
+    }),
+  );
+  const proposal = (await discordChat({ preview: true }, history, ask, vi.fn(), signal)).issue;
+  expect(proposal).toMatchObject({
+    state: "ready",
+    discord: { channel, reply: "100000000000000101" },
+  });
+  expect(
+    discordRequest([{ ...history[0], text: "DaleStudy/agent에 Discord 연동 이슈 만들어 줘" }]),
+  ).toBe(false);
+  expect(
+    discordRequest([
+      { ...history[0], role: "assistant", issue: proposal },
+      { ...history[0], text: "문장을 짧게 다듬어 줘" },
+    ]),
+  ).toBe(true);
+});
+
+it("makes no requests without a production Discord binding", async () => {
+  const run = vi.fn();
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const reply = await research(
+    { run } as unknown as Ai,
+    [{ role: "user", id: "1", text: "Discord 채널 목록", sources: [] }],
+    vi.fn(),
+    signal,
+  );
+  expect(reply.text).toContain("아직 준비되지");
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
+});

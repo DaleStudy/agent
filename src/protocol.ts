@@ -10,6 +10,7 @@ export interface Session {
 export interface Overview {
   admin?: boolean;
   community?: boolean;
+  discord?: boolean;
   login: string;
   sessions: Session[];
   running: number;
@@ -17,6 +18,7 @@ export interface Overview {
   preview: boolean;
 }
 export interface Source {
+  simulated?: boolean;
   title: string;
   url: string;
 }
@@ -49,7 +51,14 @@ export type IssueState =
   | "retry"
   | "board"
   | "published";
+export const discordGuild = "775115965964222492";
+export type DiscordTarget = { channel: string; name: string; reply?: string; sent?: string };
+export function discordLink(channel: string, message?: string) {
+  return `https://discord.com/channels/${discordGuild}/${channel}${message ? `/${message}` : ""}`;
+}
 export interface IssueProposal {
+  discord?: DiscordTarget;
+  discordSummary?: string;
   pull?: Pull;
   changes?: Change[];
   revision?: string;
@@ -136,6 +145,8 @@ export type SessionAction = "rename" | "archive" | "unarchive" | "trash" | "rest
 export type Attachment = { id: string; name: string; type: string; size: number };
 export const kinds = [
   "저장소 조사",
+  "Discord 조회",
+  "Discord 게시",
   "이슈 작성",
   "이슈 관리",
   "PR 생성",

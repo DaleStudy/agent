@@ -7,6 +7,7 @@ import { Admin } from "./Admin";
 import { Answer, Sources, Steps } from "./Answer";
 import { Automations } from "./Automations";
 import { ChangeReview } from "./ChangeReview";
+import { DiscordCard } from "./DiscordCard";
 import { IssueCard, type ReviewActions } from "./IssueCard";
 import { Alerts, Library, SessionOptions, State } from "./Library";
 import { PullCard } from "./PullCard";
@@ -105,7 +106,9 @@ export function Conversation({
                 message.issue.state,
               )) && <Answer text={message.text} sources={message.sources} />}
             <Sources sources={message.sources} />
-            {message.issue?.pull ? (
+            {message.issue?.discord ? (
+              <DiscordCard issue={message.issue} current={message === latest} {...review} />
+            ) : message.issue?.pull ? (
               <PullCard
                 issue={message.issue}
                 current={message === latest}
@@ -125,7 +128,10 @@ export function Conversation({
                   issue={message.issue}
                   current={message === latest}
                   previous={
-                    previous && !previous.pull && ["ready", "draft"].includes(previous.state)
+                    previous &&
+                    !previous.discord &&
+                    !previous.pull &&
+                    ["ready", "draft"].includes(previous.state)
                       ? previous
                       : undefined
                   }
@@ -522,7 +528,24 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
                 <div className="center">
                   <div className="welcome">
                     <h2>어떤 일을 도와드릴까요?</h2>
-                    <p>저장소를 조사하거나 이슈와 PR을 준비해 보세요.</p>
+                    <p>
+                      {overview.discord
+                        ? "Discord 대화와 GitHub 저장소를 조사하고, 게시할 내용을 검토하세요."
+                        : "저장소를 조사하거나 이슈와 PR을 준비해 보세요."}
+                    </p>
+                    {overview.discord && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraft(
+                            "Discord 디자인시스템 채널의 최근 대화를 요약하고 원문을 알려 줘",
+                          );
+                          input.current?.focus();
+                        }}
+                      >
+                        Discord에서 최근 논의 확인하기
+                      </button>
+                    )}
                     {overview.community && (
                       <button type="button" onClick={() => openAutomation("ranking")}>
                         이번 주 블로그 베스트 글 후보 확인하기

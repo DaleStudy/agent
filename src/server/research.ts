@@ -1,5 +1,6 @@
 import { MAX_NEURONS, type Message, type Source } from "../protocol";
 import { catalogPath, type PublicRepo as Repository } from "./auth";
+import { discordChat, discordRequest } from "./discord-chat";
 import { activeIssue, draftRequest, prepareIssue } from "./issue-draft";
 import { manageIssues } from "./manage";
 import { metrics, model } from "./metrics";
@@ -242,7 +243,11 @@ export async function research(
   code?: CodeContext,
   attachments?: { images: string[]; text: string },
   stats = metrics(),
-  { catalog, fallback }: { catalog?: Repository[]; fallback?: Fallback } = {},
+  {
+    catalog,
+    fallback,
+    discordToken,
+  }: { catalog?: Repository[]; fallback?: Fallback; discordToken?: string } = {},
 ) {
   const github = githubClient(signal, preview, stats, fallback);
   let neurons: number | null = 0;
@@ -306,7 +311,24 @@ export async function research(
     return answer.trim();
   }
 
-  const prior = code && addressedPull(messages, question);
+  let discordSummary: { text: string; sources: Source[] } | undefined;
+  if (discordRequest(messages)) {
+    stats.kind = "Discord 조회";
+    const writingIssue =
+      /이슈.{0,20}(초안|작성|만들|등록|생성)|draft (?:a |an )?(?:github )?issue/i.test(question);
+    const answer = await discordChat(
+      { preview, token: discordToken },
+      messages,
+      ask,
+      step,
+      signal,
+      writingIssue,
+    );
+    if (!writingIssue || !answer.sources.some((s) => /\/channels\/\d+\/\d+\/\d+$/.test(s.url)))
+      return { ...answer, neurons: Math.ceil(neurons ?? MAX_NEURONS) };
+    discordSummary = answer;
+  }
+  const prior = !discordSummary && code && addressedPull(messages, question);
   if (prior && code) {
     stats.kind = /리뷰|기존 PR|추가 수정/.test(question) ? "PR 수정" : "PR 생성";
     const pull = await preparePull(
@@ -335,6 +357,24 @@ export async function research(
       safePath(r.name) &&
       safePath(r.default_branch),
   );
+  if (discordSummary) {
+    const draft = await prepareIssue(
+      { intent: "draft" },
+      repos,
+      messages.slice(-1),
+      github,
+      ask,
+      step,
+      clip(discordSummary.text, 3000),
+    );
+    stats.kind = "이슈 작성";
+    stats.repo = draft.issue.repo;
+    return {
+      ...draft,
+      sources: [...draft.sources, ...discordSummary.sources],
+      neurons: Math.ceil(neurons ?? MAX_NEURONS),
+    };
+  }
   step("DeepSeek 조사 대상 선정");
   const previous = activeIssue(messages);
   const plan = previous?.repo

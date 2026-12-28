@@ -1,0 +1,274 @@
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { discordGuild, type IssueProposal } from "../protocol";
+
+const id = z.string().regex(/^\d{15,20}$/);
+const channel = z.object({
+  id,
+  name: z.string(),
+  type: z.number(),
+  parent_id: id.nullish(),
+  guild_id: id.optional(),
+  permission_overwrites: z.array(z.object({ id, deny: z.string(), allow: z.string() })).optional(),
+});
+type Channel = z.infer<typeof channel>;
+export const message = z.object({
+  id,
+  channel_id: id,
+  author: z.object({ username: z.string() }),
+  content: z.string(),
+  timestamp: z.string().optional(),
+});
+export const target = z.object({ channel: id, name: z.string(), reply: id.optional() });
+const allowed = new Set([
+  "1513687699729416232",
+  "1513688270087786656",
+  "1280152682044063837",
+  "1229860988170403901",
+  "1573510581447692441",
+]);
+function publiclyReadable(room: Channel, base: bigint) {
+  if (!room.permission_overwrites) return false;
+  const everyone = room.permission_overwrites.find((o) => o.id === discordGuild);
+  const permissions = everyone ? (base & ~BigInt(everyone.deny)) | BigInt(everyone.allow) : base;
+  const viewAndReadHistory = (1n << 10n) | (1n << 16n);
+  return (permissions & viewAndReadHistory) === viewAndReadHistory;
+}
+const sample = "1280152682044063837";
+const thread = "100000000000000011";
+const examples: Channel[] = [
+  { id: sample, name: "디자인시스템", type: 0 },
+  { id: "1229860988170403901", name: "리트코드", type: 0 },
+  { id: "1513687699729416232", name: "블로그-스터디", type: 0 },
+];
+export type Access = { preview: boolean; token?: string };
+export class DiscordDenied extends Error {}
+class Discord {
+  private channels?: Channel[];
+  private threads?: Channel[];
+  constructor(
+    private access: Access,
+    private signal: AbortSignal,
+  ) {}
+  async request(path: string, body?: unknown) {
+    if (this.access.preview || !this.access.token) throw new DiscordDenied();
+    const response = await fetch(`https://discord.com/api/v10${path}`, {
+      method: body ? "POST" : "GET",
+      headers: { Authorization: `Bot ${this.access.token}`, "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.any([this.signal, AbortSignal.timeout(10000)]),
+    });
+    if (!response.ok) {
+      if (response.status >= 400 && response.status < 500) throw new DiscordDenied();
+      throw new Error("Discord 응답을 확인할 수 없어요.");
+    }
+    return response.json<unknown>();
+  }
+  async list() {
+    if (this.channels) return this.channels;
+    if (this.access.preview) return examples;
+    const [data, roles] = await Promise.all([
+      this.request(`/guilds/${discordGuild}/channels`),
+      this.request(`/guilds/${discordGuild}/roles`),
+    ]);
+    const everyone = z
+      .array(z.object({ id, permissions: z.string() }))
+      .parse(roles)
+      .find((r) => r.id === discordGuild);
+    if (!everyone) throw new DiscordDenied();
+    this.channels = channel
+      .array()
+      .parse(data)
+      .filter(
+        (c) =>
+          allowed.has(c.id) &&
+          publiclyReadable(c, BigInt(everyone.permissions)) &&
+          [0, 5, 15].includes(c.type) &&
+          (!c.guild_id || c.guild_id === discordGuild),
+      );
+    return this.channels;
+  }
+  async active() {
+    if (this.threads) return this.threads;
+    if (this.access.preview)
+      return [{ id: thread, type: 11, name: "버튼 접근성", parent_id: sample }];
+    const parents = await this.list();
+    const { threads } = z
+      .object({ threads: channel.array() })
+      .parse(await this.request(`/guilds/${discordGuild}/threads/active`));
+    this.threads = threads.filter(
+      (t) =>
+        [10, 11].includes(t.type) &&
+        t.guild_id === discordGuild &&
+        parents.some((p) => t.parent_id === p.id),
+    );
+    return this.threads;
+  }
+  async resolve(value: string) {
+    const rooms = await this.list();
+    const root = rooms.find((c) => c.id === value);
+    if (root) return root;
+    const found = (await this.active()).find((c) => c.id === value);
+    if (!found) throw new DiscordDenied();
+    return found;
+  }
+  async messages(value: string, limit: number, anchor?: string, query?: string) {
+    const room = await this.resolve(value);
+    if (room.type === 15) throw new DiscordDenied();
+    const params = new URLSearchParams({ limit: String(query ? 100 : limit) });
+    if (anchor) params.set("around", anchor);
+    const rows = this.access.preview
+      ? [
+          {
+            id: "100000000000000101",
+            channel_id: value,
+            author: { username: "민지" },
+            content: "키보드로 버튼에 포커스하면 테두리가 사라져요.",
+          },
+          {
+            id: "100000000000000102",
+            channel_id: value,
+            author: { username: "진우" },
+            content: "이번 주에는 포커스 표시를 수정하고 접근성 테스트를 추가하기로 했어요.",
+          },
+        ]
+      : message.array().parse(await this.request(`/channels/${value}/messages?${params}`));
+    if (anchor && !rows.some((m) => m.id === anchor && m.channel_id === value))
+      throw new DiscordDenied();
+    return rows
+      .filter(
+        (m) =>
+          m.channel_id === value &&
+          (!query || m.content.toLowerCase().includes(query.toLowerCase())),
+      )
+      .slice(0, limit);
+  }
+  async destination(value: string, reply?: string) {
+    const room = await this.resolve(value);
+    if (room.type === 15) throw new DiscordDenied();
+    if (reply) {
+      const exists = this.access.preview
+        ? (await this.messages(value, 5)).some((m) => m.id === reply)
+        : z
+            .object({ id, channel_id: id })
+            .safeParse(await this.request(`/channels/${value}/messages/${reply}`)).data;
+      if (
+        !exists ||
+        (typeof exists !== "boolean" && (exists.id !== reply || exists.channel_id !== value))
+      )
+        throw new DiscordDenied();
+    }
+    return { channel: value, name: room.name, reply };
+  }
+}
+export interface DiscordTools {
+  names: string[];
+  catalog: string;
+  call: (name: string, args: Record<string, unknown>) => Promise<string>;
+}
+export async function withDiscord<T>(
+  access: Access,
+  signal: AbortSignal,
+  work: (tools: DiscordTools) => Promise<T>,
+) {
+  const discord = new Discord(access, signal);
+  const server = new McpServer({ name: "dalestudy-discord", version: "1.0.0" });
+  const client = new Client({ name: "dalestudy-agent", version: "1.0.0" });
+  const result = (data: unknown) => ({
+    content: [{ type: "text" as const, text: JSON.stringify(data) }],
+  });
+  const brief = ({ id, name, type, parent_id }: Channel) => ({ id, name, type, parent_id });
+  server.registerTool(
+    "list_channels",
+    { description: "허용된 Discord 채널 목록", inputSchema: z.strictObject({}) },
+    async () => result((await discord.list()).map(brief)),
+  );
+  server.registerTool(
+    "list_threads",
+    {
+      description: "공개 활성 스레드와 포럼 글",
+      inputSchema: z.strictObject({ channel: id.optional() }),
+    },
+    async ({ channel }) =>
+      result(
+        (await discord.active())
+          .filter((t) => !channel || t.parent_id === channel)
+          .slice(0, 50)
+          .map(brief),
+      ),
+  );
+  server.registerTool(
+    "read_messages",
+    {
+      description:
+        "채널 또는 스레드 메시지 조회. query는 최근 100개에서 검색, anchor는 기준 메시지 ID",
+      inputSchema: z.strictObject({
+        channel: id,
+        anchor: id.optional(),
+        query: z.string().trim().min(1).max(100).optional(),
+        limit: z.number().int().min(1).max(30).optional(),
+      }),
+    },
+    async ({ channel, anchor, query, limit }) =>
+      result(await discord.messages(channel, limit ?? 15, anchor, query)),
+  );
+  server.registerTool(
+    "draft_message",
+    {
+      description: "메시지 또는 답글 최종안 검토용. 전송하지 않음",
+      inputSchema: z.strictObject({
+        channel: id,
+        reply: id.optional(),
+        body: z.string().trim().min(1).max(2000),
+      }),
+    },
+    async ({ channel, reply, body }) =>
+      result({ destination: await discord.destination(channel, reply), body }),
+  );
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  try {
+    await Promise.all([client.connect(a), server.connect(b)]);
+    const { tools } = await client.listTools();
+    const names = tools.map((t) => t.name);
+    return await work({
+      names,
+      catalog: JSON.stringify(
+        tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+      ),
+      async call(name, args) {
+        signal.throwIfAborted();
+        if (!names.includes(name)) throw new DiscordDenied();
+        const response = await client.callTool({ name, arguments: args });
+        const block = response.content[0];
+        if (response.isError || block?.type !== "text") throw new DiscordDenied();
+        return block.text;
+      },
+    });
+  } finally {
+    await Promise.allSettled([client.close(), server.close()]);
+  }
+}
+
+export async function postDiscord(issue: IssueProposal, token: string) {
+  const destination = target.parse(issue.discord);
+  if (!issue.body || issue.body.length > 2000 || !issue.revision) throw new DiscordDenied();
+  const discord = new Discord({ token, preview: false }, AbortSignal.timeout(30000));
+  const room = await discord.destination(destination.channel, destination.reply);
+  if (room.name !== destination.name) throw new DiscordDenied();
+  const response = await discord.request(`/channels/${room.channel}/messages`, {
+    content: issue.body,
+    nonce: issue.revision.replaceAll("-", "").slice(0, 25),
+    enforce_nonce: true,
+    allowed_mentions: { parse: [], replied_user: false },
+    flags: 4,
+    message_reference: room.reply
+      ? { message_id: room.reply, fail_if_not_exists: true }
+      : undefined,
+  });
+  const sent = z.object({ id, channel_id: id }).parse(response);
+  if (sent.channel_id !== room.channel) throw new Error();
+  return sent.id;
+}
