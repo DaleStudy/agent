@@ -32,16 +32,17 @@ bunx wrangler deploy --dry-run
 
 ### PR 미리보기
 
-[PR 워크플로](.github/workflows/pr.yml)는 검사에 통과한 같은 저장소의 PR마다 별도의 Worker와 D1을 사용한다. Dependabot PR과 포크에는 배포용 비밀 값을 제공하지 않는다. GitHub의 `preview` 환경에 승인 규칙을 두고 배포 전에 PR 코드와 워크플로를 검토한다.
+[PR 워크플로](.github/workflows/pr.yml)가 빌드, 타입 검사, 린트와 테스트를 실행한다. 검사가 끝나면 검토한 PR 커밋에서 `bun run preview <PR 번호>`를 실행한다. 배포에는 Wrangler 로그인과 jq가 필요하다. 이 명령은 현재 작업 트리의 코드로 PR 전용 Worker와 D1을 만들거나 갱신한다. 배포 주소는 `https://dalestudy-agent-pr-<번호>.dalestudy.workers.dev`다.
 
-| 구분 | 설정 |
-| --- | --- |
-| 저장소 변수 | `WORKERS_SUBDOMAIN`을 마지막에 등록하면 다음 PR 검사부터 미리보기를 배포한다. 이 값이 없으면 코드 검사만 실행한다. |
-| 미리보기 환경 변수 | `CLOUDFLARE_ACCOUNT_ID`, `PREVIEW_CLIENT_ID` |
-| 미리보기 전용 Actions 비밀 값 | `CLOUDFLARE_API_TOKEN`, `PREVIEW_CLIENT_SECRET`, `PREVIEW_SESSION_SECRET` |
-| 미리보기용 GitHub App 콜백 | `https://dalestudy-agent-pr-<번호>.<WORKERS_SUBDOMAIN>.workers.dev/auth/callback` |
+운영 데이터는 사용하지 않는다. 미리보기는 GitHub 공개 자료만 읽고 Workers AI를 실제로 호출한다. 사용량 집계는 D1별로 분리된다. PR을 닫아도 Worker와 D1은 자동 삭제되지 않는다.
 
-로그인을 시험하려면 해당 PR의 콜백을 미리보기용 GitHub App에 등록한다. 앱에는 GitHub 쓰기 권한을 주지 않는다. 미리보기에서도 Workers AI 추론은 실제로 실행된다. 사용량 집계는 D1별로 분리된다. PR을 닫아도 Worker, D1, 콜백이 자동으로 삭제되지는 않는다.
+자동 배포는 기본적으로 꺼져 있다. 배포 승인을 설정할 수 있는 저장소에서는 GitHub의 `preview` 환경에 승인 규칙을 설정하고 전용 `CLOUDFLARE_API_TOKEN`을 등록한 뒤 저장소 변수 `WORKERS_SUBDOMAIN`을 `dalestudy`로 설정한다. 같은 저장소의 PR만 배포하고 Dependabot은 제외한다.
+
+#### 미리보기 로그인
+
+GitHub App에는 `https://dalestudy-agent-login.dalestudy.workers.dev/auth/callback` 하나를 미리보기용 콜백으로 등록한다. 로그인 Worker는 PR 번호로 복귀 주소를 만들고 해당 PR의 호스트에 묶인 쿠키로 OAuth 상태를 검증한다. 공개 콜백은 로그인 코드와 상태만 전달한다. 토큰 교환과 운영진 확인은 서비스 바인딩 `LOGIN`으로만 호출한다.
+
+로그인 Worker는 신뢰하는 커밋에서 `bunx wrangler deploy --config wrangler.login.jsonc`로 따로 배포한다. 위 로그인 설정 세 개는 이 Worker의 시크릿으로만 등록한다. 세션 키는 운영과 구분한다. PR Worker에는 복호화 키나 GitHub App 자격 증명을 넣지 않는다.
 
 ### 실행과 접근 범위
 

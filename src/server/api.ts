@@ -2,11 +2,22 @@ import { getAgentByName } from "agents";
 import { type AuthEnv, authenticate, authRoute } from "./auth";
 import type { ResearchSession } from "./session";
 import { Store } from "./store";
-export interface Bindings extends AuthEnv {
+
+type Resources = {
   DB: D1Database;
   AI: Ai;
   SESSIONS: DurableObjectNamespace<ResearchSession>;
-  PREVIEW?: string;
+};
+export type Bindings = Resources &
+  ((AuthEnv & { PREVIEW?: undefined }) | { PREVIEW: "true"; LOGIN: Fetcher });
+
+async function identity(request: Request, env: Bindings) {
+  if (env.PREVIEW !== "true") return authenticate(request, env);
+  const response = await env.LOGIN.fetch(new URL("/identity", request.url), {
+    headers: { Cookie: request.headers.get("cookie") ?? "" },
+    redirect: "manual",
+  });
+  return response.ok ? response.json<{ id: string; login: string }>() : null;
 }
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -18,8 +29,11 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
   const socket = request.headers.get("upgrade")?.toLowerCase() === "websocket";
   if ((post || socket) && request.headers.get("origin") !== origin)
     return error(403, "잘못된 요청입니다.");
-  if (pathname.startsWith("/auth/")) return authRoute(request, env);
-  const user = await authenticate(request, env);
+  if (pathname.startsWith("/auth/")) {
+    if (env.PREVIEW === "true") return env.LOGIN.fetch(request, { redirect: "manual" });
+    return authRoute(request, env);
+  }
+  const user = await identity(request, env);
   if (!user) return error(401, "로그인이 필요합니다.");
   const owner = user.id;
   const store = new Store(env.DB);
