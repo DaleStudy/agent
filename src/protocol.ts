@@ -13,6 +13,9 @@ export interface Overview {
   discord?: boolean;
   discordAccount?: string;
   canLink?: boolean;
+  canResearch?: boolean;
+  liveLink?: boolean;
+  liveDiscord?: boolean;
   login: string;
   sessions: Session[];
   running: number;

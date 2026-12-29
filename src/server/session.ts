@@ -1,6 +1,7 @@
 import { Agent, type FiberRecoveryContext } from "agents";
 import { MAX_NEURONS, type Release } from "../protocol";
 import { type AuthEnv, issueToken, type PublicRepo } from "./auth";
+import { previewRead } from "./discord-preview";
 import { DiscordScope } from "./discord-scope";
 import { fileKey, materials, type Upload } from "./files";
 import { githubAs } from "./github-user";
@@ -14,7 +15,8 @@ import { TaskError } from "./task-error";
 export class ResearchSession extends Agent<
   {
     DB: D1Database;
-    DISCORD_TOKEN?: string;
+    DISCORD?: Fetcher;
+    DISCORD_READ?: Fetcher;
     DISCORD_CLIENT_ID?: string;
     DISCORD_RESEARCH_CHANNEL?: string;
     AI: Ai;
@@ -96,7 +98,7 @@ export class ResearchSession extends Agent<
         const started = Date.now();
         const combined = AbortSignal.any([controller.signal, signal, AbortSignal.timeout(180000)]);
         const scope = session.restricted
-          ? new DiscordScope(this.env, this.name, owner, combined)
+          ? new DiscordScope(this.env, this.name, owner, combined, login)
           : undefined;
         try {
           if (release) await scope?.check();
@@ -172,7 +174,11 @@ export class ResearchSession extends Agent<
               catalog,
               scope,
               release,
-              discordToken: this.env.PREVIEW === "true" ? undefined : this.env.DISCORD_TOKEN,
+              discordRead:
+                env.PREVIEW === "true" && env.DISCORD_READ && login
+                  ? previewRead(env.DISCORD_READ, login, combined).access
+                  : undefined,
+              discordToken: this.env.PREVIEW === "true" ? undefined : this.env.DISCORD,
               githubRead:
                 login && env.PREVIEW !== "true"
                   ? async (path, data) => {

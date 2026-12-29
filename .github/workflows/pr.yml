@@ -58,13 +58,13 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
-      - name: Migrate and deploy production
+      - name: Deploy internal Discord service
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           DISCORD_RESEARCH_CHANNEL: ${{ vars.DISCORD_RESEARCH_CHANNEL }}
           DISCORD_CLIENT_ID: ${{ vars.DISCORD_CLIENT_ID }}
-        run: bash scripts/production.sh
-      - name: Connect the Discord bot to production
+        run: bash scripts/discord.sh
+      - name: Connect the bot only to the internal service
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "94480614a6df7731f1e4491bdac5c440"
@@ -72,9 +72,14 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$DISCORD_TOKEN"
-          config=dist/server/wrangler.json
-          jq -e '.name=="dalestudy-agent" and .vars.PREVIEW==null' "$config" >/dev/null
+          config=wrangler.discord.jsonc
           existing=$(env -u DISCORD_TOKEN bunx wrangler secret list --config "$config" --format json)
           if ! jq -e 'any(.[]; .name=="DISCORD_TOKEN")' <<< "$existing" >/dev/null; then
             printf '%s' "$DISCORD_TOKEN" | env -u DISCORD_TOKEN bunx wrangler secret put DISCORD_TOKEN --config "$config"
           fi
+      - name: Migrate and deploy production
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DISCORD_RESEARCH_CHANNEL: ${{ vars.DISCORD_RESEARCH_CHANNEL }}
+          DISCORD_CLIENT_ID: ${{ vars.DISCORD_CLIENT_ID }}
+        run: bash scripts/production.sh

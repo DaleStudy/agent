@@ -9,7 +9,7 @@ import { prepareBatch } from "./access-plan";
 import { catalogPath, type PublicRepo as Repository } from "./auth";
 import { changeEvidence } from "./change-evidence";
 import { publicRequest } from "./disclosure";
-import { Discord } from "./discord";
+import { type Access, Discord } from "./discord";
 import { discordChat, discordRequest } from "./discord-chat";
 import type { DiscordScope } from "./discord-scope";
 import { checkEligibility, eligibilityRequest } from "./github-eligibility";
@@ -262,6 +262,7 @@ export async function research(
     catalog,
     fallback,
     discordToken,
+    discordRead,
     githubRead,
     scope,
     release,
@@ -271,7 +272,8 @@ export async function research(
     githubRead?: Send;
     catalog?: Repository[];
     fallback?: Fallback;
-    discordToken?: string;
+    discordToken?: Access["token"];
+    discordRead?: Access;
   } = {},
 ) {
   if (release) {
@@ -385,7 +387,7 @@ export async function research(
         question,
       );
     const { complete, ...answer } = await discordChat(
-      { preview, token: discordToken },
+      discordRead ?? { preview, token: discordToken },
       messages,
       ask,
       step,
@@ -619,7 +621,14 @@ export async function research(
       signal,
       needsEvidence
         ? (repo) =>
-            changeEvidence(question, repo, { preview, token: discordToken }, ask, step, signal)
+            changeEvidence(
+              question,
+              repo,
+              discordRead ?? { preview, token: discordToken },
+              ask,
+              step,
+              signal,
+            )
         : undefined,
     );
 

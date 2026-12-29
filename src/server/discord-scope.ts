@@ -1,6 +1,7 @@
 import { type Access, Discord } from "./discord";
 import { DiscordDenied } from "./discord-data";
 import { type DiscordEnv, enabled, linked } from "./discord-link";
+import { type Login, previewRead } from "./discord-preview";
 
 export class DiscordScope {
   constructor(
@@ -8,6 +9,7 @@ export class DiscordScope {
     private session: string,
     private viewer: string,
     private signal: AbortSignal,
+    private login?: Login,
   ) {}
   async check(extra?: string): Promise<Access> {
     this.signal.throwIfAborted();
@@ -18,6 +20,22 @@ export class DiscordScope {
       .bind(this.session)
       .first<{ owner: string; discordScope: string }>();
     if (!scope?.discordScope || !enabled(this.env)) throw new DiscordDenied();
+    const rows = await DB.prepare("SELECT channel FROM discord_sources WHERE session=?")
+      .bind(this.session)
+      .all<{ channel: string }>();
+    if (scope.discordScope.startsWith("live:")) {
+      if (this.env.PREVIEW !== "true" || !this.env.DISCORD_READ || !this.login)
+        throw new DiscordDenied();
+      const channels = rows.results.map((row) => row.channel);
+      if (extra && !channels.includes(extra)) channels.push(extra);
+      const remote = previewRead(this.env.DISCORD_READ, this.login, this.signal, {
+        owner: scope.owner,
+        version: scope.discordScope.slice(5),
+        channels,
+      });
+      await remote.check();
+      return remote.access;
+    }
     const viewer = await linked(DB, this.viewer);
     if (!viewer) throw new DiscordDenied();
     const owner = scope.owner === this.viewer ? viewer : await linked(DB, scope.owner);
@@ -27,11 +45,8 @@ export class DiscordScope {
       reader: viewer.member,
       channel: preview ? undefined : this.env.DISCORD_RESEARCH_CHANNEL,
       preview,
-      token: preview ? undefined : this.env.DISCORD_TOKEN,
+      token: preview ? undefined : this.env.DISCORD,
     };
-    const rows = await DB.prepare("SELECT channel FROM discord_sources WHERE session=?")
-      .bind(this.session)
-      .all<{ channel: string }>();
     const discord = new Discord(access, this.signal);
     await discord.list();
     for (const row of rows.results) await discord.resolve(row.channel);
@@ -46,10 +61,17 @@ export class DiscordScope {
   }
   async readAccess(): Promise<Access> {
     const access = await this.check();
+    let current = access;
     return {
       ...access,
+      remote: access.remote
+        ? (name, args) => {
+            if (!current.remote) throw new DiscordDenied();
+            return current.remote(name, args);
+          }
+        : undefined,
       beforeRead: async (room) => {
-        await this.check(room);
+        current = await this.check(room);
         await this.env.DB.prepare(
           "INSERT OR IGNORE INTO discord_sources(session,channel) VALUES(?,?)",
         )

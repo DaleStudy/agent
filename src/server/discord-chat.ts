@@ -94,7 +94,7 @@ export async function discordChat(
   const link = question.match(/discord\.com\/channels\/(\d+)\/(\d+)(?:\/(\d+))?/i);
   if (link && link[1] !== discordGuild)
     return { text: "DaleStudy 서버의 채널 링크를 사용해 주세요.", sources: [] };
-  if (!githubOnly && !access.preview && !access.token)
+  if (!githubOnly && !access.preview && !access.token && !access.remote)
     return { text: "운영 Discord 연결이 아직 준비되지 않았어요.", sources: [] };
   const sources: Source[] = [];
   const marker = access.preview ? "모의 자료 · " : "";

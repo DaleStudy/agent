@@ -15,7 +15,7 @@ const bindings = {
   DB,
   DISCORD_RESEARCH_CHANNEL: "all",
   DISCORD_CLIENT_ID: client,
-  DISCORD_TOKEN: "test-bot",
+  DISCORD: "test-bot",
 };
 const call = (path: string, owner: string, cookie = "first") =>
   discordLinkRoute(

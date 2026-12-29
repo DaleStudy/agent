@@ -507,7 +507,11 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
           </button>
           <h1>{detail?.session.title ?? (loading ? "작업 세션" : "새 작업 세션")}</h1>
           {detail && <State status={detail.session.status} />}
-          {overview.preview && <Tag tone="warning">미리보기 · 모의 실행</Tag>}
+          {overview.preview && (
+            <Tag tone="warning">
+              {overview.liveDiscord ? "미리보기 · 변경은 모의 실행" : "미리보기 · 모의 실행"}
+            </Tag>
+          )}
           {detail && (
             <SessionOptions
               key={detail.session.id}
@@ -640,7 +644,7 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
         </div>
         <div className="column composer">
           {!id &&
-            overview.canLink &&
+            overview.canResearch &&
             (overview.discordAccount ? (
               <label className="privateToggle">
                 <input

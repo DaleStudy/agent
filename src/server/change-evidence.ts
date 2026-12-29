@@ -47,7 +47,7 @@ export async function changeEvidence(
       : clarify();
   const links = [...question.matchAll(/discord\.com\/channels\/(\d+)\/(\d+)(?:\/(\d+))?/gi)];
   if (
-    (!access.preview && !access.token) ||
+    (!access.preview && !access.token && !access.remote) ||
     (!access.reader && /비공개|private channel/i.test(question)) ||
     links.length > 1 ||
     (links[0] && links[0][1] !== discordGuild)
