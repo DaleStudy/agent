@@ -492,6 +492,13 @@ export async function research(
       sources: [],
       neurons: Math.ceil(neurons ?? MAX_NEURONS),
     };
+  if (
+    parsed?.intent === "pr" &&
+    parsed.repo === "homepage" &&
+    /홈페이지|커뮤니티 사이트|community website/i.test(question) &&
+    !/DaleStudy\/|리트코드|leetcode|\bhomepage\b/i.test(question)
+  )
+    parsed.repo = "dalestudy.com";
   const selected = Array.isArray(parsed) ? parsed[0] : parsed;
   stats.repo = repos.find((r) => r.name === selected?.repo)?.name ?? "";
   stats.kind = Array.isArray(parsed)

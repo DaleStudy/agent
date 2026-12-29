@@ -401,3 +401,28 @@ it("keeps useful search terms when a model returns extra keywords and preserves 
   expect(result.sources).toHaveLength(1);
   expect(result.text).toContain("버튼 포커스를 개선합니다. [1]");
 });
+
+it.each([
+  ["홈페이지를 최신화해 줘", "dalestudy.com"],
+  ["DaleStudy/homepage의 공지에 맞게 홈페이지를 최신화해 줘", "homepage"],
+  ["리트코드 홈페이지를 최신화해 줘", "homepage"],
+])(
+  "uses the community website without overriding a named project: %s",
+  async (question, expected) => {
+    const { ask, answers, fetcher, plan } = fixture();
+    fetcher.mockResolvedValueOnce(
+      Response.json(
+        ["homepage", "dalestudy.com"].map((name) => ({
+          name,
+          default_branch: "main",
+          private: false,
+          owner: { login: "DaleStudy" },
+        })),
+      ),
+    );
+    plan.repo = "homepage";
+    const room = question.includes("리트코드") ? "1229860988170403901" : channel;
+    answers.splice(1, 0, { channels: [room] }, facts);
+    expect((await ask(question)).issue?.repo).toBe(expected);
+  },
+);
