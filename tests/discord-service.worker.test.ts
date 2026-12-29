@@ -80,6 +80,13 @@ function fixture() {
       return Response.json({ id: discordGuild, owner_id: bot, roles });
     if (path.includes("/members/"))
       return Response.json({ user: { id: path.split("/").at(-1) }, roles: [] });
+    if (path.endsWith("/messages/100000000000000084"))
+      return Response.json({
+        id: "100000000000000084",
+        channel_id: staff,
+        author: { username: "example" },
+        content: "one example",
+      });
     if (path.endsWith("/messages"))
       return Response.json([
         {
@@ -180,6 +187,43 @@ it("binds real preview links to one PR, enforces the rollout gate and rechecks s
   expect((await f.call("/api/discord/unlink")).ok).toBe(true);
   expect(await linked(DB, key)).toBeNull();
   await expect(access.remote?.("list_channels", {})).rejects.toThrow();
+});
+it("limits private reads to a single message without fetching neighboring messages or threads", async () => {
+  const f = fixture();
+  const target = "100000000000000084";
+  const version = crypto.randomUUID();
+  await DB.prepare("INSERT INTO discord_links(owner,member,version) VALUES (?,?,?)")
+    .bind(`pr-42:${owner}`, `pr-42:${member}`, version)
+    .run();
+  const { access, check } = previewRead(f.DISCORD_READ, login, signal, {
+    owner,
+    version,
+    channels: [staff],
+  });
+  for (const invalid of [
+    `${staff}/`,
+    `${staff}/bad`,
+    `all/${target}`,
+    `${staff}/${target}/${target}`,
+  ]) {
+    f.service.DISCORD_RESEARCH_CHANNEL = invalid;
+    await expect(check()).rejects.toThrow();
+  }
+  f.service.DISCORD_RESEARCH_CHANNEL = `${staff}/${target}`;
+  await expect(access.remote?.("list_threads", {})).rejects.toThrow();
+  await expect(
+    access.remote?.("read_messages", { channel: staff, anchor: general }),
+  ).rejects.toThrow();
+  await expect(access.remote?.("read_messages", { channel: general })).rejects.toThrow();
+  expect(await access.remote?.("read_messages", { channel: staff })).toContain("one example");
+  f.service.DISCORD_RESEARCH_CHANNEL = "all";
+  expect(await access.remote?.("read_messages", { channel: staff, anchor: target })).toContain(
+    "one example",
+  );
+  const urls = f.calls.map((r) => r.url).filter((url) => /\/(messages|threads)/.test(url));
+  expect(urls).toEqual(
+    Array(2).fill(`https://discord.com/api/v10/channels/${staff}/messages/${target}`),
+  );
 });
 it("only forwards supported production paths to Discord without forwarding caller headers", async () => {
   const { calls } = fixture();

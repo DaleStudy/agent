@@ -20,7 +20,8 @@ export const canLink = (env: DiscordEnv) =>
 export const enabled = (env: DiscordEnv) =>
   env.PREVIEW === "true" ||
   (canLink(env) &&
-    (env.DISCORD_RESEARCH_CHANNEL === "all" || id.safeParse(env.DISCORD_RESEARCH_CHANNEL).success));
+    (env.DISCORD_RESEARCH_CHANNEL === "all" ||
+      /^\d{15,20}(?:\/\d{15,20})?$/.test(env.DISCORD_RESEARCH_CHANNEL ?? "")));
 export function linked(db: D1Database, owner: string) {
   return db
     .prepare("SELECT member,version FROM discord_links WHERE owner=?")
