@@ -85,6 +85,8 @@ export function botFetch(token: string, url: string, init: RequestInit) {
 }
 export class Discord {
   private channels?: Channel[];
+  private readonly channelId?: string;
+  private readonly messageId?: string;
   private roleData?: unknown;
   async roles() {
     if (this.access.preview)
@@ -101,7 +103,9 @@ export class Discord {
   constructor(
     readonly access: Access,
     private signal: AbortSignal,
-  ) {}
+  ) {
+    [this.channelId, this.messageId] = access.channel?.split("/") ?? [];
+  }
   async request(path: string, body?: unknown, method = body ? "POST" : "GET") {
     if ((this.access.reader && method !== "GET") || this.access.preview || !this.access.token)
       throw new DiscordDenied();
@@ -151,10 +155,7 @@ export class Discord {
       this.channels = channels
         .parse(rooms)
         .filter(readers(server, accounts))
-        .filter(
-          (c) =>
-            !this.access.channel || this.access.channel === "all" || c.id === this.access.channel,
-        );
+        .filter((c) => !this.channelId || this.channelId === "all" || c.id === this.channelId);
       return this.channels;
     }
     const [data, roles] = await Promise.all([
@@ -183,6 +184,7 @@ export class Discord {
     return this.channels;
   }
   async threadPage(parent?: string, archived = false, before?: string) {
+    if (this.messageId) throw new DiscordDenied();
     const parents = (await this.list()).filter((p) => !parent || p.id === parent);
     if ((parent && !parents.length) || (archived && !parent)) throw new DiscordDenied();
     if (this.access.preview) {
@@ -249,6 +251,7 @@ export class Discord {
     const rooms = await this.list();
     const root = rooms.find((c) => c.id === value);
     if (root) return root;
+    if (this.messageId) throw new DiscordDenied();
     if (this.access.preview) {
       const item = (await this.threads()).find((t) => t.id === value);
       if (!item) throw new DiscordDenied();
@@ -265,6 +268,16 @@ export class Discord {
     }
     const room = await this.resolve(value);
     if ([15, 16].includes(room.type)) throw new DiscordDenied();
+    if (this.messageId && anchor && anchor !== this.messageId) throw new DiscordDenied();
+    const exact =
+      this.messageId ?? (this.access.reader && !this.access.preview ? anchor : undefined);
+    if (exact) {
+      const row = message.parse(
+        await this.request(`/channels/${value}/messages/${id.parse(exact)}`),
+      );
+      if (row.id !== exact || row.channel_id !== value) throw new DiscordDenied();
+      return query && !row.content.toLowerCase().includes(query.toLowerCase()) ? [] : [row];
+    }
     const params = new URLSearchParams({ limit: String(query ? 100 : limit) });
     if (anchor) params.set("around", anchor);
     const rows = this.access.preview
