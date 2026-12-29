@@ -15,7 +15,7 @@ import {
   withDiscord,
 } from "./discord";
 import { type githubInsights, insightCatalog, insightNames } from "./github-insights";
-import type { SearchIssues } from "./issue-search";
+import { IssueSearchInputError, type SearchIssues } from "./issue-search";
 import { koreaTime } from "./korea-time";
 import { TaskError } from "./task-error";
 
@@ -165,7 +165,7 @@ export async function discordChat(
         tools && `도구: ${tools.catalog}`,
         insights && insightCatalog,
         searchIssues &&
-          'search_issues는 DaleStudy 공개 저장소 이슈를 검색합니다. 예시 {"name":"search_issues","arguments":{"repo":"daleui","terms":["focus"]}}. 서비스와 비교가 필요할 때 짧은 주제어 1~3개만 사용하세요. 메시지 원문과 사용자 정보는 검색어로 보내지 마세요.',
+          'search_issues는 DaleStudy 공개 저장소 이슈를 검색합니다. 예시 {"name":"search_issues","arguments":{"repo":"daleui","terms":["키보드","포커스"]}}. repo는 조직명을 뺀 저장소명입니다. terms는 공백 없이 한 단어씩 1~3개입니다. 메시지 원문과 사용자 정보는 검색어로 보내지 마세요.',
         tools &&
           `공개 채널 [ID, 이름, 유형]: ${JSON.stringify(orderByMention(channels).map((c) => [c.id, c.name, c.type]))}`,
         prior?.state === "ready" &&
@@ -186,7 +186,8 @@ export async function discordChat(
         requestedDraft
           ? `사용자가 요청한 변경을 ${requestedTool}로 검토하게 하세요. 답글은 reply에, 반응은 message에 원문 ID를 복사합니다. 새 스레드는 사용자 지정 원문이 없으면 message를 생략하세요. 제목, 문안이나 이모지를 사용자가 지정하면 그대로 사용하세요.`
           : "조회 전용입니다. draft 도구는 사용할 수 없습니다.",
-        summarizeForIssue && "이슈에 필요한 사실만 요약하고 개인 식별 정보는 제거하세요.",
+        summarizeForIssue &&
+          "이슈 초안 작성 단계에서 유사 이슈를 따로 확인합니다. 사용자가 기존 이슈와 대조를 요청한 경우에만 search_issues를 호출하세요. 이슈에 필요한 사실만 요약하고 개인 식별 정보는 제거하세요.",
       ]
         .filter(Boolean)
         .join(" ");
@@ -224,6 +225,7 @@ export async function discordChat(
         );
       };
       const maxCalls = 5;
+      let searchFeedback = "";
       for (let turn = 0; ; turn++) {
         signal.throwIfAborted();
         if (turn === maxCalls)
@@ -242,7 +244,12 @@ export async function discordChat(
         } else {
           const response = await ask(
             rules,
-            [context, `이미 처리한 도구 호출: ${[...seen].join("\n")}`, ...evidence].join("\n"),
+            [
+              context,
+              `이미 처리한 도구 호출: ${[...seen].join("\n")}`,
+              searchFeedback,
+              ...evidence,
+            ].join("\n"),
             24500,
             1100,
           );
@@ -304,6 +311,7 @@ export async function discordChat(
           step(`GitHub · ${next.name}`);
           try {
             const { scope, hits } = await lookup(args);
+            if (next.name === "search_issues") searchFeedback = "";
             scopes.push(scope);
             evidence.unshift(
               [
@@ -316,6 +324,16 @@ export async function discordChat(
             );
           } catch (error) {
             if (!(error instanceof TaskError)) throw error;
+            if (
+              error instanceof IssueSearchInputError &&
+              summarizeForIssue &&
+              sources.length &&
+              turn + 1 < maxCalls &&
+              !searchFeedback
+            ) {
+              searchFeedback = `search_issues 입력 오류로 검색하지 못했습니다. ${error.message} 대조 요청이 없으면 확인한 자료로 요약하세요.`;
+              continue;
+            }
             return finish(
               next.name === "search_issues"
                 ? `${error.message} 이슈 등록 여부는 확인하지 못했어요.`
