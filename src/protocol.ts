@@ -1,5 +1,6 @@
 export type Status = "idle" | "waiting" | "running" | "completed" | "stopped" | "failed";
 export interface Session {
+  restricted?: boolean;
   archived?: boolean;
   deleted?: number | null;
   id: string;
@@ -10,6 +11,8 @@ export interface Session {
 export interface Overview {
   admin?: boolean;
   discord?: boolean;
+  discordAccount?: string;
+  canLink?: boolean;
   login: string;
   sessions: Session[];
   running: number;
@@ -30,6 +33,7 @@ export interface Message {
   sources: Source[];
 }
 export interface Detail {
+  locked?: boolean;
   session: Session;
   messages: Message[];
   history?: Record<string, string[]>;
@@ -101,7 +105,21 @@ export interface BatchChoice {
   operations: Operation[];
   confirmed?: boolean;
 }
+export type ReleaseChoice = {
+  repo: string;
+  kind: "pr" | "issue";
+  selected: number[];
+  revision: string;
+};
+export type Release = {
+  repo: string;
+  kind: "issue" | "pr";
+  facts: string[];
+  revision: string;
+  duplicate?: boolean;
+};
 export interface IssueProposal {
+  facts?: string[];
   batch?: BatchRow[];
   reviewer?: string;
   discord?: DiscordTarget;

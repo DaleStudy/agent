@@ -26,17 +26,31 @@ export class Store {
   constructor(private readonly binding: D1Database) {
     this.db = drizzle(binding);
   }
-  async create(owner: string, login?: string): Promise<Session> {
+  async create(owner: string, login?: string, discordScope?: string): Promise<Session> {
     const id = crypto.randomUUID(),
       created = Date.now();
-    await this.db.insert(sessions).values({ id, owner, created, login });
-    return { id, title: "새 작업", status: "idle", updatedAt: created };
+    await this.db.insert(sessions).values({
+      id,
+      owner,
+      created,
+      login,
+      discordScope,
+      title: discordScope ? "비공개 자료 조사" : null,
+    });
+    return {
+      id,
+      ...(discordScope ? { restricted: true } : {}),
+      title: discordScope ? "비공개 자료 조사" : "새 작업",
+      status: "idle",
+      updatedAt: created,
+    };
   }
   private summaries(admin = false) {
     return this.db
       .select({
         id: sessions.id,
         login: sessions.login,
+        restricted: sql<boolean>`sessions.discordScope is not null`.mapWith(Boolean),
         archived: sessions.archived,
         deleted: sessions.deleted,
         title: admin
@@ -61,7 +75,7 @@ export class Store {
           );
     const search =
       query.trim() && folder !== "trash"
-        ? sql`(instr(lower(coalesce(${sessions.title},'')),lower(${query}))>0 or exists(select 1 from jobs j where j.session=sessions.id and (instr(lower(j.question),lower(${query}))>0 or instr(lower(coalesce(j.answer,'')),lower(${query}))>0 or instr(lower(coalesce(json_extract(j.issue,'$.title'),'')),lower(${query}))>0 or instr(lower(coalesce(json_extract(j.issue,'$.body'),'')),lower(${query}))>0)))`
+        ? sql`sessions.discordScope is null and (instr(lower(coalesce(${sessions.title},'')),lower(${query}))>0 or exists(select 1 from jobs j where j.session=sessions.id and (instr(lower(j.question),lower(${query}))>0 or instr(lower(coalesce(j.answer,'')),lower(${query}))>0 or instr(lower(coalesce(json_extract(j.issue,'$.title'),'')),lower(${query}))>0 or instr(lower(coalesce(json_extract(j.issue,'$.body'),'')),lower(${query}))>0)))`
         : undefined;
     return this.summaries()
       .where(and(eq(sessions.owner, owner), filter, search))
@@ -89,6 +103,7 @@ export class Store {
         and(
           eq(sessions.owner, owner),
           eq(sessions.id, id),
+          action === "rename" ? isNull(sessions.discordScope) : undefined,
           action === "restore" ? gt(sessions.deleted, cutoff()) : isNull(sessions.deleted),
           action === "trash"
             ? sql`not exists(select 1 from jobs j where j.session=sessions.id and ((j.status='running' and j.started>${Date.now() - lease}) or json_extract(j.issue,'$.state')='publishing'))`
@@ -151,12 +166,14 @@ export class Store {
     text: string,
     reserve: number,
     files?: Attachment[],
+    expected?: string,
   ) {
     const now = Date.now();
     const result =
       await this.db.run(sql`insert into jobs(session,id,question,status,started,updated,neurons,files)
  select ${session},${id},${text},'running',${now},${now},${reserve},${files?.length ? JSON.stringify(files) : null}
  where exists(select 1 from sessions where owner=${owner} and id=${session} and deleted is null)
+ and ${expected ? sql`exists(select 1 from jobs where seq=(select max(seq) from jobs where session=${session}) and json_extract(issue,'$.revision')=${expected} and json_extract(issue,'$.state') in ('draft','duplicate') and updated>${now - 900000})` : sql`1`}
  and ${active(owner)}<2 and ${daily()}+${reserve}<=10000
  and not exists(select 1 from jobs where session=${session} and status='running' and started>${now - lease})
  and not exists(select 1 from jobs where seq=(select max(seq) from jobs where session=${session})
@@ -230,7 +247,7 @@ export class Store {
     await this.db
       .update(sessions)
       .set({ title })
-      .where(and(eq(sessions.id, session), isNull(sessions.title)));
+      .where(and(eq(sessions.id, session), isNull(sessions.title), isNull(sessions.discordScope)));
   }
   async messages(session: string): Promise<Message[]> {
     const rows = await this.db

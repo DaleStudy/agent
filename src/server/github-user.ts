@@ -1,4 +1,9 @@
-export type Account = { token: string; login: string; id: string };
+export type Account = {
+  beforeWrite?: () => Promise<boolean>;
+  token: string;
+  login: string;
+  id: string;
+};
 export type Send = (path: string, data?: unknown, method?: "PUT") => Promise<Response>;
 const pause = (attempt: number) =>
   new Promise((resolve) => setTimeout(resolve, 200 * 2 ** attempt));
@@ -14,9 +19,16 @@ export async function retry<T>(run: () => Promise<T>) {
     }
   }
 }
-export function githubAs(user: Pick<Account, "token">, signal?: AbortSignal): Send {
-  return (path, data, method) =>
-    fetch(`https://api.github.com/${path}`, {
+export function githubAs(user: Pick<Account, "token" | "beforeWrite">, signal?: AbortSignal): Send {
+  return async (path, data, method) => {
+    if (
+      user.beforeWrite &&
+      data &&
+      (path !== "graphql" || /^\s*mutation/.test((data as { query: string }).query)) &&
+      !(await user.beforeWrite())
+    )
+      throw new Rejected();
+    return fetch(`https://api.github.com/${path}`, {
       method: method ?? (data ? "POST" : "GET"),
       redirect: "manual",
       cache: "no-store",
@@ -31,6 +43,7 @@ export function githubAs(user: Pick<Account, "token">, signal?: AbortSignal): Se
       },
       body: data ? JSON.stringify(data) : undefined,
     });
+  };
 }
 export function graphClient(send: Send) {
   return async function graphql<T>(query: string, variables: Record<string, unknown>) {

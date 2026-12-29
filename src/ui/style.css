@@ -531,3 +531,37 @@ nav {
   font-weight: 500;
   color: var(--muted);
 }
+
+.discordAccount,
+.privateToggle,
+.disclosure label {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-8);
+}
+.discordAccount {
+  flex-wrap: wrap;
+  padding-block: var(--spacing-8);
+}
+.privateToggle,
+.scopeNote {
+  margin-bottom: var(--spacing-8);
+  font-size: var(--font-sizes-sm);
+}
+.scopeNote {
+  padding: var(--spacing-8) var(--spacing-12);
+  background: var(--colors-bg-brand-hover);
+  border-radius: var(--radii-md);
+}
+.disclosure input:not([type="checkbox"]),
+.disclosure select {
+  width: 10rem;
+  max-width: 45vw;
+  border: var(--rule);
+  border-radius: var(--radii-md);
+  padding: var(--spacing-8);
+  background: var(--paper);
+}
+.disclosure select {
+  width: auto;
+}

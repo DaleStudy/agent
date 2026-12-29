@@ -1,6 +1,7 @@
 import { Agent, type FiberRecoveryContext } from "agents";
-import { MAX_NEURONS } from "../protocol";
+import { MAX_NEURONS, type Release } from "../protocol";
 import { type AuthEnv, issueToken, type PublicRepo } from "./auth";
+import { DiscordScope } from "./discord-scope";
 import { fileKey, materials, type Upload } from "./files";
 import { githubAs } from "./github-user";
 import { classify, metrics, titleFor } from "./metrics";
@@ -14,6 +15,8 @@ export class ResearchSession extends Agent<
   {
     DB: D1Database;
     DISCORD_TOKEN?: string;
+    DISCORD_CLIENT_ID?: string;
+    DISCORD_RESEARCH_CHANNEL?: string;
     AI: Ai;
     SANDBOX: DurableObjectNamespace<Sandbox>;
     PATCHES: R2Bucket;
@@ -64,13 +67,24 @@ export class ResearchSession extends Agent<
     retryOf?: string,
     catalog?: PublicRepo[],
     login?: { origin: string; cookie: string },
+    release?: Release,
   ) {
+    const session = await this.store.owned(owner, this.name);
+    if (!session || (release && !session.restricted)) return "busy";
     const previous = retryOf ? (await this.store.messages(this.name)).at(-1) : undefined;
     const files =
       previous?.id === retryOf && previous?.role === "user" && previous.text === text
         ? previous.files
         : uploads.map((f) => f.meta);
-    const status = await this.store.start(owner, this.name, id, text, MAX_NEURONS, files);
+    const status = await this.store.start(
+      owner,
+      this.name,
+      id,
+      text,
+      MAX_NEURONS,
+      files,
+      release?.revision,
+    );
     if (status !== "started") return status;
     const controller = new AbortController();
     this.active = controller;
@@ -81,7 +95,11 @@ export class ResearchSession extends Agent<
         const stats = metrics();
         const started = Date.now();
         const combined = AbortSignal.any([controller.signal, signal, AbortSignal.timeout(180000)]);
+        const scope = session.restricted
+          ? new DiscordScope(this.env, this.name, owner, combined)
+          : undefined;
         try {
+          if (release) await scope?.check();
           for (const { meta, bytes } of uploads) {
             await this.env.PATCHES.put(fileKey(this.name, meta.id), bytes, {
               httpMetadata: { contentType: meta.type },
@@ -104,7 +122,9 @@ export class ResearchSession extends Agent<
           const answer = await research(
             this.env.AI,
             messages,
-            (label) => this.record(id, label),
+            (label) => {
+              if (!scope) this.record(id, label);
+            },
             combined,
             (usage) => {
               neurons = usage;
@@ -120,6 +140,10 @@ export class ResearchSession extends Agent<
                 const begin = Date.now();
                 return {
                   async run(input: string) {
+                    if (scope) {
+                      combined.throwIfAborted();
+                      await scope.check();
+                    }
                     stats.commands++;
                     try {
                       const output = await sandbox.run(input);
@@ -146,6 +170,8 @@ export class ResearchSession extends Agent<
             stats,
             {
               catalog,
+              scope,
+              release,
               discordToken: this.env.PREVIEW === "true" ? undefined : this.env.DISCORD_TOKEN,
               githubRead:
                 login && env.PREVIEW !== "true"
@@ -175,9 +201,11 @@ export class ResearchSession extends Agent<
             },
           );
           combined.throwIfAborted();
-          classify(stats, answer.issue);
+          if (release) await scope?.check();
+          if (scope) stats.kind = "Discord 조회";
+          else classify(stats, answer.issue);
           neurons = answer.neurons;
-          if (messages.length === 1 && this.env.AI && neurons < MAX_NEURONS - 50) {
+          if (!scope && messages.length === 1 && this.env.AI && neurons < MAX_NEURONS - 50) {
             const generated = await titleFor(this.env.AI, text, combined, stats);
             if (generated?.title) await this.store.autoTitle(this.name, generated.title);
             if (generated)
@@ -199,7 +227,7 @@ export class ResearchSession extends Agent<
             neurons,
             metrics: stats,
           });
-          const reason = error instanceof TaskError ? error.message : "조사 실패";
+          const reason = !scope && error instanceof TaskError ? error.message : "조사 실패";
           this.record(id, stopped ? "조사 중단" : reason);
         } finally {
           if (this.active === controller) this.active = undefined;

@@ -139,6 +139,16 @@ export function Admin({ back, logout }: { back: () => void; logout: () => void }
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, [refresh]);
+  useEffect(() => {
+    if (!detail?.session.restricted) return;
+    const hide = () => setDetail(undefined);
+    const timer = setTimeout(hide, 60000);
+    window.addEventListener("blur", hide);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("blur", hide);
+    };
+  }, [detail]);
   async function act() {
     if (!target || busy || !reason.trim()) return;
     setBusy(true);

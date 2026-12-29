@@ -39,6 +39,7 @@ export async function prepareIssue(
   ask: Ask,
   step: (s: string) => void,
   discordSummary?: string,
+  duplicateConfirmed = false,
 ): Promise<Reply> {
   const last = activeIssue(messages);
   const question = messages.at(-1)?.text ?? "";
@@ -70,7 +71,7 @@ export async function prepareIssue(
       text: "어느 DaleStudy 공개 저장소에 작성할까요? 이슈를 사용할 수 있는 저장소 이름을 알려 주세요.",
       sources: [],
     };
-  if (last?.repo !== repo.name) {
+  if (!duplicateConfirmed && last?.repo !== repo.name) {
     step("유사 이슈 검색");
     const terms = (
       selection.keywords?.length

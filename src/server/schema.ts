@@ -6,6 +6,7 @@ export const sessions = sqliteTable(
   {
     id: text().primaryKey(),
     owner: text().notNull(),
+    discordScope: text(),
     title: text(),
     login: text(),
     archived: integer({ mode: "boolean" }).notNull().default(false),
@@ -71,4 +72,34 @@ export const totals = sqliteTable(
     commandErrors: integer().notNull(),
   },
   (t) => [uniqueIndex("monthly").on(t.month, t.kind, t.repo, t.status)],
+);
+
+export const discordLinks = sqliteTable("discord_links", {
+  owner: text().primaryKey(),
+  member: text().notNull().unique(),
+  version: text().notNull(),
+});
+export const discordEvents = sqliteTable("discord_events", {
+  seq: integer().primaryKey({ autoIncrement: true }),
+  owner: text().notNull(),
+  member: text().notNull(),
+  action: text().notNull(),
+  at: integer().notNull(),
+});
+export const discordStates = sqliteTable("discord_states", {
+  owner: text().primaryKey(),
+  state: text().notNull(),
+  binding: text().notNull(),
+  verifier: text().notNull(),
+  expires: integer().notNull(),
+});
+export const discordSources = sqliteTable(
+  "discord_sources",
+  {
+    session: text()
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    channel: text().notNull(),
+  },
+  (t) => [uniqueIndex("discord_source").on(t.session, t.channel)],
 );

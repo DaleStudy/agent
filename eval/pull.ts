@@ -2,7 +2,10 @@ import type { IssueProposal } from "../src/protocol";
 import type { CodeContext } from "../src/server/pull";
 import { decidePull } from "../src/server/pull-publish";
 
-export function workspace(onCommand: (action: string) => void): CodeContext {
+export function workspace(
+  onCommand: (action: string) => void,
+  initial = "글쓰기 스터디 4기 진행 중",
+): CodeContext {
   let original = "";
   let current = "";
   return {
@@ -16,7 +19,7 @@ export function workspace(onCommand: (action: string) => void): CodeContext {
         onCommand(action);
         switch (action) {
           case "clone":
-            original = repo === "coffee" ? "커피챗 신청 마감" : "글쓰기 스터디 4기 진행 중";
+            original = repo === "coffee" ? "커피챗 신청 마감" : initial;
             current = original;
             return JSON.stringify({ sha: "a".repeat(40), branch: "main" });
           case "list":
