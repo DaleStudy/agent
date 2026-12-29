@@ -1,26 +1,26 @@
 # 개발과 배포
 
-[Bun](https://bun.sh/)과 Git을 설치한다. Sandbox 테스트에는 Python 3가 필요하다. 로그인 설정이나 Docker 없이도 [도구 사용 평가](../eval/tools.md)와 [자동화 테스트](#검증하기)를 실행할 수 있다.
+## PR 미리보기
 
-## 로컬에서 실행하기
+[PR 워크플로](../.github/workflows/pr.yml)가 빌드, 타입 검사, 린트와 테스트를 실행한다. 같은 저장소에서 사용자가 `main`으로 보낸 PR은 검사 통과 후 `preview` 환경에 배포한다. 포크와 봇이 연 PR에서는 배포를 건너뛴다.
 
-개발 서버가 Sandbox 컨테이너를 준비하므로 먼저 Docker 엔진을 실행한다. 저장소 루트에서 다음 명령을 실행하고 터미널에 표시되는 로컬 주소를 연다.
+미리보기를 이용할 수 없다면 PR 본문에 테스트할 요청과 기대 결과를 적어 운영진에게 확인을 요청한다. 실제 대화와 개인정보 대신 가상 예시를 쓴다.
 
-```sh
-bun install --frozen-lockfile
-bun run db:local
-bun run dev
-```
+1. PR에서 `preview` 배포 링크를 연다. 주소는 `https://dalestudy-agent-pr-<번호>.dalestudy.workers.dev`다.
+2. 운영진 GitHub 계정으로 로그인하고 화면 상단에 **미리보기 · 모의 실행** 표시가 있는지 확인한다.
+3. **새 작업 세션**에서 PR에 적힌 요청을 실행한다. 예를 들어 “디자인시스템 채널에서 논의한 버튼 문제와 해결 계획을 출처와 함께 요약해 줘”라고 요청하면 키보드 포커스 테두리 문제와 접근성 테스트 계획을 예시 대화에서 확인할 수 있다.
+4. 응답과 출처를 기대 결과와 비교한다. 게시 흐름을 바꿨다면 승인 전 변경안, 취소, 모의 실행 결과도 확인한다.
 
-로그인을 설정하지 않아도 로그인 화면을 열고 테스트를 실행할 수 있다. 실제 로그인은 GitHub App의 `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`과 32바이트 난수를 Base64로 인코딩한 `SESSION_SECRET`을 Worker에 제공해야 한다. 비밀 값은 파일이나 저장소에 남기지 않는다. 로그인에는 조직 멤버 읽기 권한이 필요하다. 실제 이슈 등록에는 저장소 Issues 쓰기, 운영 보드 등록에는 조직 Projects 쓰기 권한이 추가로 필요하다. 로컬에서 실제 로그인 후 승인하면 GitHub에 반영된다. 접속한 호스트의 `/auth/callback` 주소를 앱에 등록한다.
-
-`bun run dev --mode remote`는 Workers AI를 연결한다. 실제 추론에는 Cloudflare 계정 사용량이 발생한다. 비용 없이 도구 선택을 검증하려면 저장해 둔 응답을 재생하는 `bun run eval:tools`를 사용한다.
+미리보기에서 Workers AI와 GitHub 공개 자료 조회는 실제로 동작한다. Discord는 예시 데이터를 사용하고 GitHub와 Discord에 게시하는 작업은 모의 실행한다. 운영 환경과 별도로 PR마다 Worker, D1, R2 버킷, 세션과 Sandbox를 할당한다. Sandbox 컨테이너는 작업 직후 종료하지만 PR을 닫아도 배포 리소스는 자동 삭제되지 않는다.
 
 ## 검증하기
 
-설치 후 [CI](../.github/workflows/pr.yml)와 같은 순서로 검사한다. 새로 복제했다면 타입 검사 전에 빌드를 실행해 라우트 트리를 생성한다.
+[Bun](https://bun.sh/)과 Git을 설치한다. Sandbox 테스트에는 Python 3가 필요하다. 기본 테스트에는 운영진 계정, API 키, Docker가 필요하지 않다.
+
+저장소 루트에서 [CI](../.github/workflows/pr.yml)와 같은 순서로 검사한다. 새로 복제했다면 타입 검사 전에 빌드를 실행해 라우트 트리를 생성한다.
 
 ```sh
+bun install --frozen-lockfile
 bun run build
 bun run typecheck
 bun run lint
@@ -30,13 +30,27 @@ python3 -B -m unittest discover -s tests -p "*_test.py"
 
 Vitest에서 GitHub와 모델 호출을 모의하고 Cloudflare 로컬 런타임에서 D1, 세션별 Durable Object, WebSocket을 검사한다.
 
-도구 선택이나 프롬프트를 바꿨다면 [평가 사례](../eval/cases.ts)를 추가하고 `bun run eval:tools`로 결과를 확인한다. 배포 구성을 바꿨다면 빌드 후 `bunx wrangler deploy --dry-run`으로 번들을 확인한다.
+도구 선택이나 프롬프트를 바꿨다면 [평가 사례](../eval/cases.ts)를 추가하고 [도구 사용 평가](../eval/tools.md)를 실행한다. 기본 명령인 `bun run eval:tools`는 예시 데이터와 미리 기록한 모델 응답을 재생한다.
 
-## PR 미리보기
+배포 구성을 바꿨다면 빌드 후 `bunx wrangler deploy --dry-run`으로 번들을 확인한다.
 
-[PR 워크플로](../.github/workflows/pr.yml)가 빌드, 타입 검사, 린트와 테스트를 실행한다. 같은 저장소에서 사용자가 `main`으로 보낸 PR은 검사 통과 후 `preview` 환경에 배포한다. 포크와 봇이 연 PR에서는 배포를 건너뛴다.
+## 로컬에서 실행하기
 
-각 PR에는 별도의 Worker, D1, R2 버킷, 세션과 Sandbox를 할당한다. 배포 주소는 `https://dalestudy-agent-pr-<번호>.dalestudy.workers.dev`다. 미리보기에서도 GitHub 공개 자료와 Workers AI를 실제로 사용하며 사용량 집계는 D1별로 분리된다. 이슈와 PR 승인 시 GitHub에 쓰기 요청을 보내지 않고 `simulated: true`를 반환한다. PR을 닫아도 배포 리소스는 자동 삭제되지 않는다. Sandbox 컨테이너는 작업 직후 종료한다.
+인증 설정 없이 개발 서버를 실행하면 로그인 화면까지만 확인할 수 있다. 실제 대화에는 운영진 로그인과 Workers AI 연결이 필요하다.
+
+개발 서버가 Sandbox 컨테이너를 준비하므로 먼저 Docker 엔진을 실행한다. 저장소 루트에서 다음 명령을 실행하고 터미널에 표시되는 로컬 주소를 연다.
+
+```sh
+bun install --frozen-lockfile
+bun run db:local
+bun run dev
+```
+
+실제 로그인은 GitHub App의 `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`과 32바이트 난수를 Base64로 인코딩한 `SESSION_SECRET`을 Worker에 제공해야 한다. 비밀 값은 파일이나 저장소에 남기지 않는다. 로그인에는 조직 멤버 읽기 권한이 필요하다. 실제 이슈 등록에는 저장소 Issues 쓰기, 운영 보드 등록에는 조직 Projects 쓰기 권한이 추가로 필요하다. 로컬에서 실제 로그인 후 승인하면 GitHub에 반영된다. 접속한 호스트의 `/auth/callback` 주소를 앱에 등록한다.
+
+`bun run dev --mode remote`는 Workers AI를 연결한다. 실제 추론에는 Cloudflare 계정 사용량이 발생한다.
+
+## 미리보기 배포 설정
 
 Sandbox를 포함한 배포에는 Docker Buildx와 Cloudflare Containers, R2 접근 권한이 필요하다. 자동 배포에는 저장소 변수 `WORKERS_SUBDOMAIN=dalestudy`와 조직의 Actions 시크릿 `CLOUDFLARE_API_TOKEN` 접근 권한이 필요하다. 로컬에서는 Wrangler에 로그인하고 jq를 설치한 뒤 검토한 커밋에서 `bun run preview <PR 번호>`를 실행한다.
 
