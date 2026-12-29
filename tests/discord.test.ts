@@ -441,6 +441,66 @@ it("selects tools for implicit conversation requests and asks when the target is
 });
 
 const searchTool = { name: "search_issues", arguments: { repo: "daleui", terms: ["focus"] } };
+const malformedSearch = {
+  name: "search_issues",
+  arguments: { repo: "daleui", terms: ["키보드 포커스"] },
+};
+const draftPrompt =
+  "디자인시스템 채널의 최근 공지를 참고해서 컴포넌트를 개선하는 이슈 초안을 작성해 줘. 저장소는 DaleStudy/daleui";
+
+it("prepares a one-turn issue draft after a Discord read and a malformed search", async () => {
+  const fetcher = vi.fn(async (url: string, _init: RequestInit) => {
+    if (url.includes("/search/issues")) return Response.json({ items: [], total_count: 0 });
+    if (url.includes("/git/trees/")) return Response.json({ tree: [] });
+    return new Response(null, { status: 404 });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const { ask, run } = planner(
+    messagesTool,
+    malformedSearch,
+    "키보드 포커스 개선이 필요해요 [1].",
+    { title: "포커스 개선", answers: { 배경: "테스트", "할 일": "보완", "완료 조건": "확인" } },
+  );
+  const result = await ask(draftPrompt);
+  expect(JSON.stringify(run.mock.calls[2])).toContain("search_issues 입력 오류");
+  expect(result.text).toContain("초안을 작성했어요");
+  expect(result.issue).toMatchObject({ repo: "daleui", state: "draft", draftOnly: true });
+  expect(result.sources.some((source) => source.url.includes("discord.com/channels/"))).toBe(true);
+  expect(JSON.stringify(run.mock.calls.at(-1))).toContain("키보드 포커스 개선");
+  expect(fetcher.mock.calls.every(([, init]) => init.method === "GET")).toBe(true);
+  expect(
+    fetcher.mock.calls
+      .filter(([url]) => url.includes("/search/issues"))
+      .map(([url]) => new URL(url).searchParams.get("q")),
+  ).toEqual(["repo:DaleStudy/daleui is:issue in:title 디자인시스템 채널의"]);
+});
+
+it("allows corrected comparisons and still checks for duplicates before drafting", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ items: [], total_count: 0 }))
+    .mockResolvedValueOnce(Response.json({ items: [{ number: 7, title: "포커스 개선" }] }));
+  vi.stubGlobal("fetch", fetcher);
+  const { ask } = planner(messagesTool, malformedSearch, searchTool, "키보드 문제 [1]");
+  const result = await ask(`기존 이슈와 대조하고 ${draftPrompt}`);
+  expect(result.issue).toMatchObject({ state: "duplicate", draftOnly: true });
+  expect(result.sources[0].url).toBe("https://github.com/DaleStudy/daleui/issues/7");
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it("stops after a second invalid search and never treats it as an empty result", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const { ask } = planner(messagesTool, malformedSearch, {
+    name: "search_issues",
+    arguments: { repo: "daleui", terms: ["org:another"] },
+  });
+  const result = await ask(draftPrompt);
+  expect(result.issue).toBeUndefined();
+  expect(result.text).toContain("등록 여부는 확인하지 못했어요");
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 it("combines observed messages with scoped GitHub searches in a single read-only conversation", async () => {
   const fetcher = vi.fn(async (_url: string, _init: RequestInit) =>
     Response.json({

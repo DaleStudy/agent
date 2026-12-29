@@ -24,6 +24,7 @@ const result = z.object({
 
 type Lookup = { scope: string; hits: { source: Source; text: string }[] };
 export type SearchIssues = (args: Record<string, unknown>) => Promise<Lookup>;
+export class IssueSearchInputError extends TaskError {}
 
 export function issueSearch(
   repositories: () => Promise<{ name: string }[]>,
@@ -32,7 +33,7 @@ export function issueSearch(
 ): SearchIssues {
   return async (args) => {
     const query = input.safeParse(args).data;
-    if (!query) throw new TaskError("저장소 이름과 짧은 검색어 1~3개를 확인해 주세요.");
+    if (!query) throw new IssueSearchInputError("저장소 이름과 짧은 검색어 1~3개를 확인해 주세요.");
     const repo = (await repositories()).find(
       (r) => r.name.toLowerCase() === query.repo.toLowerCase(),
     );
