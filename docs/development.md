@@ -1,26 +1,13 @@
 # 개발과 배포
 
-[Bun](https://bun.sh/)과 Git을 설치한다. Sandbox 테스트에는 Python 3가 필요하다. 로그인 설정이나 Docker 없이도 [도구 사용 평가](../eval/tools.md)와 [자동화 테스트](#검증하기)를 실행할 수 있다.
-
-## 로컬에서 실행하기
-
-개발 서버가 Sandbox 컨테이너를 준비하므로 먼저 Docker 엔진을 실행한다. 저장소 루트에서 다음 명령을 실행하고 터미널에 표시되는 로컬 주소를 연다.
-
-```sh
-bun install --frozen-lockfile
-bun run db:local
-bun run dev
-```
-
-로그인을 설정하지 않아도 로그인 화면을 열고 테스트를 실행할 수 있다. 실제 로그인은 GitHub App의 `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`과 32바이트 난수를 Base64로 인코딩한 `SESSION_SECRET`을 Worker에 제공해야 한다. 비밀 값은 파일이나 저장소에 남기지 않는다. 로그인에는 조직 멤버 읽기 권한이 필요하다. 실제 이슈 등록에는 저장소 Issues 쓰기, 운영 보드 등록에는 조직 Projects 쓰기 권한이 추가로 필요하다. 로컬에서 실제 로그인 후 승인하면 GitHub에 반영된다. 접속한 호스트의 `/auth/callback` 주소를 앱에 등록한다.
-
-`bun run dev --mode remote`는 Workers AI를 연결한다. 실제 추론에는 Cloudflare 계정 사용량이 발생한다. 비용 없이 도구 선택을 검증하려면 저장해 둔 응답을 재생하는 `bun run eval:tools`를 사용한다.
+[Bun](https://bun.sh/)과 Git을 설치한다. Sandbox 테스트에는 Python 3가 필요하다. 기본 테스트에는 운영진 계정, API 키, Docker가 필요하지 않다.
 
 ## 검증하기
 
-설치 후 [CI](../.github/workflows/pr.yml)와 같은 순서로 검사한다. 새로 복제했다면 타입 검사 전에 빌드를 실행해 라우트 트리를 생성한다.
+저장소 루트에서 [CI](../.github/workflows/pr.yml)와 같은 순서로 검사한다. 새로 복제했다면 타입 검사 전에 빌드를 실행해 라우트 트리를 생성한다.
 
 ```sh
+bun install --frozen-lockfile
 bun run build
 bun run typecheck
 bun run lint
@@ -30,7 +17,25 @@ python3 -B -m unittest discover -s tests -p "*_test.py"
 
 Vitest에서 GitHub와 모델 호출을 모의하고 Cloudflare 로컬 런타임에서 D1, 세션별 Durable Object, WebSocket을 검사한다.
 
-도구 선택이나 프롬프트를 바꿨다면 [평가 사례](../eval/cases.ts)를 추가하고 `bun run eval:tools`로 결과를 확인한다. 배포 구성을 바꿨다면 빌드 후 `bunx wrangler deploy --dry-run`으로 번들을 확인한다.
+도구 선택이나 프롬프트를 바꿨다면 [평가 사례](../eval/cases.ts)를 추가하고 [도구 사용 평가](../eval/tools.md)를 실행한다. 기본 명령인 `bun run eval:tools`는 예시 데이터와 미리 기록한 모델 응답을 재생한다.
+
+배포 구성을 바꿨다면 빌드 후 `bunx wrangler deploy --dry-run`으로 번들을 확인한다.
+
+## 로컬에서 실행하기
+
+인증 설정 없이 개발 서버를 실행하면 로그인 화면까지만 확인할 수 있다. 실제 대화에는 운영진 로그인과 Workers AI 연결이 필요하다.
+
+개발 서버가 Sandbox 컨테이너를 준비하므로 먼저 Docker 엔진을 실행한다. 저장소 루트에서 다음 명령을 실행하고 터미널에 표시되는 로컬 주소를 연다.
+
+```sh
+bun install --frozen-lockfile
+bun run db:local
+bun run dev
+```
+
+실제 로그인은 GitHub App의 `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`과 32바이트 난수를 Base64로 인코딩한 `SESSION_SECRET`을 Worker에 제공해야 한다. 비밀 값은 파일이나 저장소에 남기지 않는다. 로그인에는 조직 멤버 읽기 권한이 필요하다. 실제 이슈 등록에는 저장소 Issues 쓰기, 운영 보드 등록에는 조직 Projects 쓰기 권한이 추가로 필요하다. 로컬에서 실제 로그인 후 승인하면 GitHub에 반영된다. 접속한 호스트의 `/auth/callback` 주소를 앱에 등록한다.
+
+`bun run dev --mode remote`는 Workers AI를 연결한다. 실제 추론에는 Cloudflare 계정 사용량이 발생한다.
 
 ## PR 미리보기
 
