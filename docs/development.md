@@ -1,0 +1,59 @@
+# 개발과 배포
+
+[Bun](https://bun.sh/)과 Git을 설치한다. Sandbox 테스트에는 Python 3가 필요하다. 로그인 설정이나 Docker 없이도 [도구 사용 평가](../eval/tools.md)와 [자동화 테스트](#검증하기)를 실행할 수 있다.
+
+## 로컬에서 실행하기
+
+개발 서버가 Sandbox 컨테이너를 준비하므로 먼저 Docker 엔진을 실행한다. 저장소 루트에서 다음 명령을 실행하고 터미널에 표시되는 로컬 주소를 연다.
+
+```sh
+bun install --frozen-lockfile
+bun run db:local
+bun run dev
+```
+
+로그인을 설정하지 않아도 로그인 화면을 열고 테스트를 실행할 수 있다. 실제 로그인은 GitHub App의 `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`과 32바이트 난수를 Base64로 인코딩한 `SESSION_SECRET`을 Worker에 제공해야 한다. 비밀 값은 파일이나 저장소에 남기지 않는다. 로그인에는 조직 멤버 읽기 권한이 필요하다. 실제 이슈 등록에는 저장소 Issues 쓰기, 운영 보드 등록에는 조직 Projects 쓰기 권한이 추가로 필요하다. 로컬에서 실제 로그인 후 승인하면 GitHub에 반영된다. 접속한 호스트의 `/auth/callback` 주소를 앱에 등록한다.
+
+`bun run dev --mode remote`는 Workers AI를 연결한다. 실제 추론에는 Cloudflare 계정 사용량이 발생한다. 비용 없이 도구 선택을 검증하려면 저장해 둔 응답을 재생하는 `bun run eval:tools`를 사용한다.
+
+## 검증하기
+
+설치 후 [CI](../.github/workflows/pr.yml)와 같은 순서로 검사한다. 새로 복제했다면 타입 검사 전에 빌드를 실행해 라우트 트리를 생성한다.
+
+```sh
+bun run build
+bun run typecheck
+bun run lint
+bun run test
+python3 -B -m unittest discover -s tests -p "*_test.py"
+```
+
+Vitest에서 GitHub와 모델 호출을 모의하고 Cloudflare 로컬 런타임에서 D1, 세션별 Durable Object, WebSocket을 검사한다.
+
+도구 선택이나 프롬프트를 바꿨다면 [평가 사례](../eval/cases.ts)를 추가하고 `bun run eval:tools`로 결과를 확인한다. 배포 구성을 바꿨다면 빌드 후 `bunx wrangler deploy --dry-run`으로 번들을 확인한다.
+
+## PR 미리보기
+
+[PR 워크플로](../.github/workflows/pr.yml)가 빌드, 타입 검사, 린트와 테스트를 실행한다. 같은 저장소에서 사용자가 `main`으로 보낸 PR은 검사 통과 후 `preview` 환경에 배포한다. 포크와 봇이 연 PR에서는 배포를 건너뛴다.
+
+각 PR에는 별도의 Worker, D1, R2 버킷, 세션과 Sandbox를 할당한다. 배포 주소는 `https://dalestudy-agent-pr-<번호>.dalestudy.workers.dev`다. 미리보기에서도 GitHub 공개 자료와 Workers AI를 실제로 사용하며 사용량 집계는 D1별로 분리된다. 이슈와 PR 승인 시 GitHub에 쓰기 요청을 보내지 않고 `simulated: true`를 반환한다. PR을 닫아도 배포 리소스는 자동 삭제되지 않는다. Sandbox 컨테이너는 작업 직후 종료한다.
+
+Sandbox를 포함한 배포에는 Docker Buildx와 Cloudflare Containers, R2 접근 권한이 필요하다. 자동 배포에는 저장소 변수 `WORKERS_SUBDOMAIN=dalestudy`와 조직의 Actions 시크릿 `CLOUDFLARE_API_TOKEN` 접근 권한이 필요하다. 로컬에서는 Wrangler에 로그인하고 jq를 설치한 뒤 검토한 커밋에서 `bun run preview <PR 번호>`를 실행한다.
+
+### 미리보기 로그인
+
+GitHub App에는 `https://dalestudy-agent-login.dalestudy.workers.dev/auth/callback` 하나를 미리보기용 콜백으로 등록한다. 로그인 Worker는 PR 번호로 복귀 주소를 만들고 해당 PR의 호스트에 묶인 쿠키로 OAuth 상태를 검증한다. 공개 콜백은 로그인 코드와 상태만 전달한다. 토큰 교환과 운영진 확인은 서비스 바인딩 `LOGIN`으로만 호출한다.
+
+로그인 Worker는 신뢰하는 커밋에서 `bunx wrangler deploy --config wrangler.login.jsonc`로 따로 배포한다. 위 로그인 설정 세 개는 이 Worker의 시크릿으로만 등록한다. 세션 키는 운영과 구분한다. PR Worker에는 복호화 키나 GitHub App 자격 증명을 넣지 않는다.
+
+## 운영 배포
+
+`main`에 병합하면 CI 검사를 통과한 커밋에서 [배포 스크립트](../scripts/production.sh)를 실행한다. 운영 D1 마이그레이션이 성공하면 Worker와 컨테이너를 배포한다. 운영 Worker, D1, R2의 이름은 각각 `dalestudy-agent`다. GitHub App에 `https://agent.dalestudy.com/auth/callback`을 등록하고 운영 Worker에 로그인 시크릿 세 개를 별도로 설정한다. 운영에서 승인한 변경은 GitHub에 실제로 반영된다.
+
+## 실행과 접근 범위
+
+- API 요청과 WebSocket 연결 때마다 GitHub에서 운영진 자격을 확인한다. 소유자만 작업을 요청하고 세션을 관리할 수 있다. 운영진 중 조직 Owner는 관리자 화면에서 사유를 남기고 대화와 실행 내역을 열람하거나 실행을 중단할 수 있다. 사용자, 시간, 대상, 사유와 동작을 기록한다.
+- 관리자는 월별 요청 유형, 저장소, 결과, 도구 오류, Sandbox 실행 시간과 모델 사용량을 확인할 수 있다. 비용은 [Workers AI 요금](https://developers.cloudflare.com/workers-ai/platform/pricing/)을 적용한 무료량 차감 전 추정치다.
+- 질문과 답변은 D1에 저장한다. 세션별 Agent에서 실행 단계를 기록하고 WebSocket으로 변경 사실만 알린다. 새로고침과 재접속 시 서버에서 목록과 대화를 다시 읽는다.
+- 한 사용자당 동시에 두 작업까지 허용한다. UTC 기준 조직 일일 한도는 10,000 Neurons다. 작업당 최대 사용량 추정치 1,500 Neurons를 먼저 예약한다. 확인된 사용량은 올림해 정산한다. 호출 전에 실패하면 전액 해제하고, 추론 비용이 불명확하면 예약량을 유지한다.
+- 로그인한 사용자의 권한으로 DaleStudy 공개 저장소 목록을 가져오고 실패 시 익명 조회로 재시도한다. 첫 100개 중 질문마다 최대 두 곳을 조사한다. 과거 논의는 닫힌 이슈와 댓글도 검색한다. 파일 목록과 이슈, 리뷰 조회 중 GitHub 익명 요청 한도를 소진하면 운영진 자격과 저장소 공개 여부를 재확인하고 허용한 조회만 로그인 권한으로 한 번 더 시도한다. 원본 파일은 계속 익명으로 읽는다. 근거 링크는 조사 시점의 기본 브랜치를 가리킨다.
