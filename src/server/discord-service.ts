@@ -119,8 +119,7 @@ export async function previewDiscord(request: Request, env: BotEnv) {
         if (!scope.channels.includes(room)) throw new Error();
       };
       const discord = new Discord(access, request.signal);
-      await discord.list();
-      for (const channel of scope.channels) await discord.resolve(channel);
+      await discord.verifySources(scope.channels);
     }
     const action = input.tool;
     const result = action

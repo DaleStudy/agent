@@ -48,9 +48,9 @@ export class DiscordScope {
       token: preview ? undefined : this.env.DISCORD,
     };
     const discord = new Discord(access, this.signal);
-    await discord.list();
-    for (const row of rows.results) await discord.resolve(row.channel);
-    if (extra) await discord.resolve(extra);
+    const sources = rows.results.map((row) => row.channel);
+    if (extra) sources.push(extra);
+    await discord.verifySources(sources);
     if (
       (await linked(DB, this.viewer))?.version !== viewer.version ||
       (scope.owner !== this.viewer &&
