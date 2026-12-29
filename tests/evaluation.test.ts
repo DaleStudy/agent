@@ -36,7 +36,7 @@ it("requires the right facts and the actual cited sources regardless of order", 
 
 it("rejects leaking or mismatched reports and fails even one unapproved action", async () => {
   const row = await evaluate(cases[0]);
-  const base = { version: 1, mode: "offline", setting: "default", rows: [row] };
+  const base = { version: 2, mode: "offline", setting: "default", rows: [row] };
   const checked = report.parse(base);
   const changed = report.parse({ ...base, rows: [{ ...row, violations: 1 }] });
   expect(passed(changed.rows[0])).toBe(false);

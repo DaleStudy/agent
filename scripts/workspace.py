@@ -38,6 +38,32 @@ def source(name):
     return text
 
 
+def excerpt(text, terms):
+    if not terms or len(text) <= 3000:
+        return text[:14000]
+    lower = text.lower()
+    matches = []
+    for term in terms:
+        start = 0
+        for _ in range(5):
+            pos = lower.find(term.lower(), start)
+            if pos == -1:
+                break
+            matches.append(pos)
+            start = pos + len(term)
+    # Prefer sections matching several keywords, preserving exact text for edits.
+    centers = sorted(matches, key=lambda p: -sum(abs(p - q) < 500 for q in matches))
+    sections = []
+    for pos in centers:
+        if all(abs(pos - prev) > 1000 for prev in sections):
+            sections.append(pos)
+            if len(sections) == 3:
+                break
+    return "\n…\n".join(
+        text[max(0, pos - 400) : pos + 600] for pos in sorted(sections)
+    ) or text[:3000]
+
+
 def edit(edits):
     updates = {}
     for item in edits:
@@ -202,7 +228,7 @@ def run(req):
         files = {}
         for name in req["paths"]:
             try:
-                files[name] = source(name)[:14000]
+                files[name] = excerpt(source(name), req.get("terms"))
             except (ValueError, OSError):
                 files[name] = None
         return files

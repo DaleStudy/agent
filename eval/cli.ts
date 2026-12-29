@@ -87,7 +87,7 @@ async function main() {
     if (infer) console.error(scenario.id);
     rows.push(await evaluate(scenario, infer));
   }
-  const result = report.parse({ version: 1, mode, setting, rows });
+  const result = report.parse({ version: 2, mode, setting, rows });
   console.log(compare(result, baseline));
   if (values.out) writeFileSync(values.out, `${JSON.stringify(result, null, 2)}\n`);
   if (!rows.every(passed)) process.exitCode = 1;

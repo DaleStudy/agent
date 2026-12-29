@@ -84,6 +84,15 @@ class Workspace(unittest.TestCase):
             [{"path": "b.txt", "content": "latest\n"}],
         )
 
+    def test_read_relevant_sections_in_large_translations(self):
+        paths = ["ko.ts", "en.ts"]
+        for path, title in zip(paths, ["글쓰기", "Writing"]):
+            (self.root / path).write_text("x" * 20000 + title + " status")
+        result = self.call(action="read", paths=paths, terms=["글쓰기", "Writing"])
+        self.assertIn("글쓰기 status", result["ko.ts"])
+        self.assertIn("Writing status", result["en.ts"])
+        self.assertLess(len(result["en.ts"]), 3100)
+
     def test_stays_in_repository(self):
         (self.root / "link").symlink_to("a.txt")
         for name in ["../a.txt", "/tmp/other", ".git/config", "link"]:

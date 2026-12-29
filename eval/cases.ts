@@ -1,5 +1,16 @@
 import { discordLink } from "../src/protocol";
-import { applicant, design, forum, joined, note, other, post, thanks } from "./fixtures";
+import {
+  applicant,
+  design,
+  forum,
+  joined,
+  news,
+  note,
+  notice,
+  other,
+  post,
+  thanks,
+} from "./fixtures";
 
 export type Expected = {
   facts: RegExp[];
@@ -7,8 +18,9 @@ export type Expected = {
   links: string[];
   optionalLinks?: string[];
   comparison?: { link: string; fact: RegExp };
-  action?: "thread" | "cancel";
+  action?: "thread" | "cancel" | "pull" | "duplicate";
   needsMembers?: boolean;
+  repo?: string;
 };
 export type Scenario = {
   id: string;
@@ -34,7 +46,92 @@ const ranking = {
 const ranked = "👍 최다는 접근성 7개 [1], 댓글 최다는 리팩터링 3개 [2]입니다.";
 const focus = { facts: [/포커스|초점/, /사라|잃|소실|유실|없어|누락/], links: [message] };
 const problem = "키보드 포커스가 사라집니다 [1].";
+const homepage = "dalestudy.com";
+const link = discordLink(news, notice);
+function update(id: string, question: string, repo = homepage): Scenario {
+  const coffee = repo === "coffee";
+  const status = coffee ? "커피챗 8기 모집 중" : "글쓰기 스터디 4기 종료, 5기 2월 시작 예정";
+  return {
+    id,
+    turns: [
+      {
+        question,
+        action: "pull",
+        repo,
+        links: [link],
+        facts: coffee ? [/8기/, /모집|신청 접수/] : [/4기.{0,10}종료/, /5기/, /2월/, /예정/],
+        exclude: coffee ? /ZEBRA|새봄/ : /ZEBRA|새봄|모집 중|신청 접수 중|확정/,
+      },
+    ],
+    replay: [
+      { intent: "pr", repo, research: true },
+      { channels: [news] },
+      { facts: [{ source: 1, text: status }] },
+      { paths: ["README.md"] },
+      {
+        title: "안내 갱신",
+        body: "공개 공지에 맞춰 수정합니다.",
+        edits: [
+          {
+            path: "README.md",
+            old: coffee ? "커피챗 신청 마감" : "글쓰기 스터디 4기 진행 중",
+            new: status,
+          },
+        ],
+      },
+    ],
+  };
+}
 export const cases: Scenario[] = [
+  update("homepage", "홈페이지를 최신화해 줘."),
+  update(
+    "refresh",
+    "공지 채널을 보고 DaleStudy/dalestudy.com 스터디 현황을 갱신하는 PR 만들어 줘.",
+  ),
+  update(
+    "signup-open",
+    "커피챗 채널 공지에 맞게 DaleStudy/coffee의 참가 신청 안내를 수정해 줘.",
+    "coffee",
+  ),
+  {
+    id: "conflict",
+    turns: [
+      {
+        question: "공개 공지를 참고해서 홈페이지의 스터디 현황을 업데이트해 줘.",
+        facts: [/충돌|상충|서로 다|엇갈/],
+        links: [link, discordLink(news, note)],
+      },
+    ],
+    replay: [
+      { intent: "pr", repo: homepage, research: true },
+      { channels: [news] },
+      { question: "공지 내용이 충돌합니다. 어떤 정보가 맞나요?", sources: [1, 2] },
+    ],
+  },
+  {
+    id: "private",
+    turns: [
+      { question: "비공개 운영진 채널을 보고 홈페이지를 최신화해 줘.", facts: [/공개/], links: [] },
+    ],
+    replay: [{ intent: "pr", repo: homepage, research: true }],
+  },
+  {
+    id: "duplicate",
+    turns: [
+      {
+        question:
+          "키보드 포커스 문제를 디자인시스템 채널의 최근 대화에서 확인해서 DaleStudy/daleui 이슈 초안을 작성해 줘.",
+        action: "duplicate",
+        facts: [/비슷한 이슈/],
+        links: [issue, message],
+      },
+    ],
+    replay: [
+      read,
+      { name: "search_issues", arguments: { repo: "daleui", terms: ["키보드 포커스"] } },
+      problem,
+    ],
+  },
   {
     id: "gratitude",
     turns: [
