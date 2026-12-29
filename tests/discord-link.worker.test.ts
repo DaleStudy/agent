@@ -13,7 +13,6 @@ const client = "100000000000000060",
   user = "100000000000000061";
 const bindings = {
   DB,
-  DISCORD_RESEARCH_CHANNEL: "all",
   DISCORD_CLIENT_ID: client,
   DISCORD: "test-bot",
 };

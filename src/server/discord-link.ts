@@ -10,18 +10,12 @@ export type DiscordEnv = {
   DISCORD?: Fetcher | string;
   DISCORD_READ?: Fetcher;
   DISCORD_CLIENT_ID?: string;
-  DISCORD_RESEARCH_CHANNEL?: string;
 };
 export const previewOrigin = (pr: string) =>
   `https://dalestudy-agent-pr-${pr}.dalestudy.workers.dev`;
 export const callback = "https://agent.dalestudy.com/api/discord/callback";
 export const canLink = (env: DiscordEnv) =>
   env.PREVIEW === "true" || (!!env.DISCORD && id.safeParse(env.DISCORD_CLIENT_ID).success);
-export const enabled = (env: DiscordEnv) =>
-  env.PREVIEW === "true" ||
-  (canLink(env) &&
-    (env.DISCORD_RESEARCH_CHANNEL === "all" ||
-      /^\d{15,20}(?:\/\d{15,20})?$/.test(env.DISCORD_RESEARCH_CHANNEL ?? "")));
 export function linked(db: D1Database, owner: string) {
   return db
     .prepare("SELECT member,version FROM discord_links WHERE owner=?")

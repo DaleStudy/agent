@@ -2,14 +2,13 @@ import { z } from "zod";
 import { discordGuild } from "../protocol";
 import { type Access, botFetch, Discord, withDiscord } from "./discord";
 import { id } from "./discord-data";
-import { canLink, discordLinkRoute, enabled, linked } from "./discord-link";
+import { canLink, discordLinkRoute, linked } from "./discord-link";
 
 export interface BotEnv {
   DB: D1Database;
   LOGIN: Fetcher;
   DISCORD_TOKEN: string;
   DISCORD_CLIENT_ID?: string;
-  DISCORD_RESEARCH_CHANNEL?: string;
 }
 const denied = () => new Response(null, { status: 403 });
 const guild = new RegExp(
@@ -83,14 +82,15 @@ export async function previewDiscord(request: Request, env: BotEnv) {
     const prefix = `pr-${pr}:`;
     const owner = prefix + user.id;
     const config = { ...env, DISCORD: env.DISCORD_TOKEN };
+    const available = canLink(config);
     if (pathname.startsWith("/api/discord/")) return discordLinkRoute(request, config, owner, pr);
     const account = () => linked(env.DB, owner);
     if (pathname === "/account" && request.method === "GET") {
       const link = await account();
       return Response.json(
         {
-          canLink: canLink(config),
-          canResearch: enabled(config),
+          canLink: available,
+          canResearch: available,
           account: link && {
             member: id.parse(link.member.slice(prefix.length)),
             version: link.version,
@@ -103,8 +103,7 @@ export async function previewDiscord(request: Request, env: BotEnv) {
     const access: Access = { preview: false, token: env.DISCORD_TOKEN };
     let verify: (() => Promise<boolean>) | undefined;
     if (scope) {
-      if (!enabled(config) || (scope.owner !== user.id && (!user.admin || input.tool)))
-        return denied();
+      if (!available || (scope.owner !== user.id && (!user.admin || input.tool))) return denied();
       const link = await account();
       if (!link?.member.startsWith(prefix)) return denied();
       verify = async () =>
@@ -114,7 +113,6 @@ export async function previewDiscord(request: Request, env: BotEnv) {
           : (await linked(env.DB, prefix + scope.owner))?.version) === scope.version;
       if (!(await verify())) return denied();
       access.reader = id.parse(link.member.slice(prefix.length));
-      access.channel = env.DISCORD_RESEARCH_CHANNEL;
       access.beforeRead = async (room) => {
         if (!scope.channels.includes(room)) throw new Error();
       };

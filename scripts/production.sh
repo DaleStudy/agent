@@ -7,8 +7,8 @@ bunx wrangler r2 bucket info "$name" >/dev/null
 
 config="./wrangler.production.$$.json"
 set -C
-jq --arg name "$name" --arg id "$id" --arg discord "${DISCORD_CLIENT_ID:-}" --arg channel "${DISCORD_RESEARCH_CHANNEL:-}" '
-  if ($discord|test("^[0-9]{15,20}$")) then .vars.DISCORD_CLIENT_ID=$discord | .vars.DISCORD_RESEARCH_CHANNEL=$channel else . end |
+jq --arg name "$name" --arg id "$id" --arg discord "${DISCORD_CLIENT_ID:-}" '
+  if ($discord|test("^[0-9]{15,20}$")) then .vars.DISCORD_CLIENT_ID=$discord else . end |
   .services=[{binding:"DISCORD",service:"dalestudy-agent-discord",entrypoint:"ProductionDiscord"}] |
   .name=$name | .workers_dev=false | .preview_urls=false |
   .routes=[{pattern:"agent.dalestudy.com",custom_domain:true}] |

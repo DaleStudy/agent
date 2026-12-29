@@ -7,7 +7,7 @@ import { type AuthEnv, authenticate, authRoute, type Identity, issueToken } from
 import { publicRequest, selectFacts } from "./disclosure";
 import { Discord, DiscordDenied, postDiscord } from "./discord";
 import { ThreadCreated } from "./discord-actions";
-import { canLink, discordLinkRoute, enabled, linked } from "./discord-link";
+import { canLink, discordLinkRoute, linked } from "./discord-link";
 import { loginFor, previewAccount, previewCallback } from "./discord-preview";
 import { DiscordScope } from "./discord-scope";
 import { fileKey, type Upload, uploads } from "./files";
@@ -23,7 +23,6 @@ type Resources = {
   DISCORD?: Fetcher;
   DISCORD_READ?: Fetcher;
   DISCORD_CLIENT_ID?: string;
-  DISCORD_RESEARCH_CHANNEL?: string;
   AI: Ai;
   PATCHES: R2Bucket;
   SESSIONS: DurableObjectNamespace<ResearchSession>;
@@ -126,7 +125,8 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
     const live =
       service && !local ? await previewAccount(service, login).catch(() => null) : undefined;
     const account = local ?? live?.account;
-    const canResearch = service && !local ? !!live?.canResearch : enabled(env);
+    const available = canLink(env);
+    const canResearch = service && !local ? !!live?.canResearch : available;
     if (post) {
       const restricted = new URL(request.url).searchParams.has("private");
       if (restricted && (!account || !canResearch)) return denied();
@@ -149,7 +149,7 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
       store.usage(owner),
     ]);
     return json({
-      canLink: canLink(env),
+      canLink: available,
       canResearch,
       liveDiscord: !!service,
       liveLink: !!live?.canLink,

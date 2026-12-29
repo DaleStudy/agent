@@ -1,6 +1,6 @@
 import { type Access, Discord } from "./discord";
 import { DiscordDenied } from "./discord-data";
-import { type DiscordEnv, enabled, linked } from "./discord-link";
+import { canLink, type DiscordEnv, linked } from "./discord-link";
 import { type Login, previewRead } from "./discord-preview";
 
 export class DiscordScope {
@@ -19,7 +19,7 @@ export class DiscordScope {
     )
       .bind(this.session)
       .first<{ owner: string; discordScope: string }>();
-    if (!scope?.discordScope || !enabled(this.env)) throw new DiscordDenied();
+    if (!scope?.discordScope || !canLink(this.env)) throw new DiscordDenied();
     const rows = await DB.prepare("SELECT channel FROM discord_sources WHERE session=?")
       .bind(this.session)
       .all<{ channel: string }>();
@@ -43,7 +43,6 @@ export class DiscordScope {
     const preview = this.env.PREVIEW === "true";
     const access = {
       reader: viewer.member,
-      channel: preview ? undefined : this.env.DISCORD_RESEARCH_CHANNEL,
       preview,
       token: preview ? undefined : this.env.DISCORD,
     };
