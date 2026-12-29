@@ -84,6 +84,23 @@ class Workspace(unittest.TestCase):
             [{"path": "b.txt", "content": "latest\n"}],
         )
 
+    def test_builds_once_when_tests_require_generated_files(self):
+        scripts = {
+            "test": "test -e dist/page || (echo 'run bun run build first' && exit 1)",
+            "build": "mkdir dist && touch dist/page",
+        }
+        manifest = self.root / "package.json"
+        manifest.write_text(json.dumps({"name": "docs", "scripts": scripts}))
+        result = self.call(action="test")
+        self.assertTrue(result["passed"], result["output"])
+        self.assertEqual(result["output"].count("$ bun run build"), 1)
+        scripts["test"] = "echo 'run bun run build first' && exit 1"
+        scripts["build"] = "exit 0"
+        manifest.write_text(json.dumps({"name": "docs", "scripts": scripts}))
+        failed = self.call(action="test")
+        self.assertFalse(failed["passed"])
+        self.assertEqual(failed["output"].count("$ bun run build"), 1)
+
     def test_read_relevant_sections_in_large_translations(self):
         paths = ["ko.ts", "en.ts"]
         for path, title in zip(paths, ["글쓰기", "Writing"]):

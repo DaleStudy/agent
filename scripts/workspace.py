@@ -94,6 +94,7 @@ def edit(edits):
 
 def test():
     commands = [["git", "diff", "--cached", "--check"]]
+    build = None
     if Path("package.json").is_file() and not Path("package.json").is_symlink():
         scripts = json.loads(source("package.json")).get("scripts", {})
         if "test" in scripts:
@@ -104,6 +105,8 @@ def test():
                 if Path("bun.lock").exists() or Path("bun.lockb").exists():
                     install.append("--frozen-lockfile")
                 commands += [install, ["bun", "run", "test"]]
+            if "build" in scripts:
+                build = [commands[-1][0], "run", "build"]
     elif (
         any(Path().glob("test*.py"))
         or Path("tests").is_dir()
@@ -120,7 +123,8 @@ def test():
             ]
         )
     log = []
-    for command in commands:
+    while commands:
+        command = commands.pop(0)
         with tempfile.TemporaryFile() as out:
             label = " ".join(command)
             try:
@@ -139,8 +143,12 @@ def test():
                 f"$ {label} ({result.returncode})\n{out.read().decode(errors='replace')}"
             )
             if result.returncode:
+                if build and command[-1] == "test" and " ".join(build) in log[-1]:
+                    commands.extend([build, command])
+                    build = None
+                    continue
                 return {"passed": False, "output": "\n".join(log)[-4500:]}
-    if len(commands) == 1:
+    if len(log) == 1:
         log.append("자동 실행할 테스트를 찾지 못해 공백 오류만 검사했습니다.")
     return {"passed": True, "output": "\n".join(log)[-4500:]}
 
