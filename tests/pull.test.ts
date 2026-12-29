@@ -368,3 +368,17 @@ it("keeps an explicit read-only request out of PR preparation", async () => {
   expect(result.issue).toBeUndefined();
   expect(sandbox.run).not.toHaveBeenCalled();
 });
+
+it("keeps the tested research patch when a repair cannot match the file", async () => {
+  const { ask, answers, test, edit } = fixture();
+  test.passed = false;
+  test.output = "build missing";
+  answers.splice(1, 0, { channels: [channel] }, facts);
+  answers.push(
+    { paths: ["README.md"] },
+    { ...edit, edits: [{ path: "README.md", old: "missing", new: "X" }] },
+  );
+  const result = await ask(request);
+  expect(result.issue?.pull).toMatchObject({ diff: "-A\n+B", test });
+  expect(result.sources).toHaveLength(1);
+});

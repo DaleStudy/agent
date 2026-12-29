@@ -248,8 +248,10 @@ export async function preparePull(
         })
         .parse(choose);
       const contents = await run<Record<string, string | null>>("read", read);
-      if (summary && !Object.values(contents).some(Boolean))
+      if (summary && !Object.values(contents).some(Boolean)) {
+        if (test) break;
         return message("현재 내용을 확인할 수 없어요. 변경할 파일을 알려 주세요.");
+      }
       step("저장소 규칙에 따라 코드 변경");
       const draft = editSchema.parse(
         parse(
@@ -267,8 +269,10 @@ export async function preparePull(
         /discord(?:app)?\.com\/channels\/|<[@#]|\b\d{15,}\b|[\w.+-]+@[\w.-]+\.\w+/i.test(
           [draft.title, draft.body, ...draft.edits.map((e) => e.new)].join("\n"),
         )
-      )
+      ) {
+        if (test) break;
         return message("변경안에 개인 정보나 Discord 원문 링크가 포함되어 중단했어요.");
+      }
       if (
         summary &&
         draft.edits.some(
@@ -276,8 +280,10 @@ export async function preparePull(
             edit.old &&
             (!Object.hasOwn(contents, edit.path) || !contents[edit.path]?.includes(edit.old)),
         )
-      )
-        return message("기존 파일에서 변경할 내용을 확인하지 못했어요. 수정할 위치를 알려 주세요.");
+      ) {
+        failure = "기존 파일에서 old를 찾지 못했습니다. 읽은 파일의 원문을 정확히 사용하세요.";
+        continue;
+      }
       const change = await run<{ error?: string }>("edit", { edits: draft.edits });
       if (change.error) {
         failure = change.error;
