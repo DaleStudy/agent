@@ -118,8 +118,22 @@ export class Discord {
       cache: "no-store",
       signal: AbortSignal.any([this.signal, AbortSignal.timeout(10000)]),
     };
-    const response =
-      typeof bot === "string" ? await botFetch(bot, url, init) : await bot.fetch(url, init);
+    const send = () => (typeof bot === "string" ? botFetch(bot, url, init) : bot.fetch(url, init));
+    let response = await send();
+    if (
+      this.access.reader &&
+      method === "GET" &&
+      response.status === 429 &&
+      path.startsWith(`/guilds/${discordGuild}/members/`)
+    ) {
+      const seconds = Number(response.headers.get("retry-after"));
+      if (seconds > 0 && seconds <= 2) {
+        await response.body?.cancel();
+        await new Promise((resolve) => setTimeout(resolve, Math.ceil(seconds * 1000)));
+        this.signal.throwIfAborted();
+        response = await send();
+      }
+    }
     if (!response.ok) {
       if (response.status === 404) throw new DiscordMissing();
       if (response.status === 401)
@@ -134,6 +148,48 @@ export class Discord {
     if (response.status === 204) return;
     return response.json<unknown>();
   }
+  private async permissions() {
+    const [server, bot] = await Promise.all([
+      this.request(`/guilds/${discordGuild}`),
+      this.request("/users/@me").then((value) => z.object({ id }).parse(value)),
+    ]);
+    const accounts = await Promise.all(
+      [id.parse(this.access.reader), bot.id].map(async (id) => ({
+        id,
+        data: await this.request(`/guilds/${discordGuild}/members/${id}`),
+      })),
+    );
+    const readable = readers(server, accounts);
+    return (room: Channel) =>
+      (!this.channelId || this.channelId === "all" || room.id === this.channelId) && readable(room);
+  }
+  private async room(value: string) {
+    const found = channel.safeParse(await this.request(`/channels/${id.parse(value)}`)).data;
+    if (!found || found.id !== value) throw new DiscordDenied();
+    return found;
+  }
+  private async source(value: string, allowed: (room: Channel) => boolean) {
+    if (this.messageId && value !== this.channelId) throw new DiscordDenied();
+    const room = await this.room(value);
+    if (allowed(room)) return room;
+    if (
+      !this.messageId &&
+      room.guild_id === discordGuild &&
+      [10, 11].includes(room.type) &&
+      room.parent_id &&
+      allowed(await this.room(room.parent_id))
+    )
+      return room;
+    throw new DiscordDenied();
+  }
+  async verifySources(values: string[]) {
+    if (this.access.preview) {
+      for (const value of values) await this.resolve(value);
+      return;
+    }
+    const allowed = await this.permissions();
+    for (const value of new Set(values)) await this.source(value, allowed);
+  }
   async list() {
     if (this.channels) return this.channels;
     if (this.access.preview)
@@ -141,21 +197,13 @@ export class Discord {
         ? [...examples, { id: exampleRoom, name: "운영진", type: 0 }]
         : examples;
     if (this.access.reader) {
-      const [server, bot, rooms] = await Promise.all([
-        this.request(`/guilds/${discordGuild}`),
-        this.request("/users/@me").then((value) => z.object({ id }).parse(value)),
-        this.request(`/guilds/${discordGuild}/channels`),
+      const [allowed, rooms] = await Promise.all([
+        this.permissions(),
+        this.channelId && this.channelId !== "all"
+          ? this.room(this.channelId).then((room) => [room])
+          : this.request(`/guilds/${discordGuild}/channels`),
       ]);
-      const accounts = await Promise.all(
-        [id.parse(this.access.reader), bot.id].map(async (id) => ({
-          id,
-          data: await this.request(`/guilds/${discordGuild}/members/${id}`),
-        })),
-      );
-      this.channels = channels
-        .parse(rooms)
-        .filter(readers(server, accounts))
-        .filter((c) => !this.channelId || this.channelId === "all" || c.id === this.channelId);
+      this.channels = channels.parse(rooms).filter(allowed);
       return this.channels;
     }
     const [data, roles] = await Promise.all([
@@ -248,6 +296,8 @@ export class Discord {
     return { items: [...all.values()], partial: true };
   }
   async resolve(value: string): Promise<Channel> {
+    if (this.access.reader && !this.access.preview && !this.channels)
+      return this.source(value, await this.permissions());
     const rooms = await this.list();
     const root = rooms.find((c) => c.id === value);
     if (root) return root;
@@ -257,8 +307,8 @@ export class Discord {
       if (!item) throw new DiscordDenied();
       return item;
     }
-    const found = channel.safeParse(await this.request(`/channels/${value}`)).data;
-    if (!found || found.id !== value || !publicThread(found, rooms)) throw new DiscordDenied();
+    const found = await this.room(value);
+    if (!publicThread(found, rooms)) throw new DiscordDenied();
     return found;
   }
   async messages(value: string, limit: number, anchor?: string, query?: string) {

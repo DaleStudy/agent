@@ -57,8 +57,8 @@ function fixture() {
       });
     const roles = [{ id: discordGuild, permissions: "66560" }];
     if (path.endsWith("/roles")) return Response.json(roles);
-    if (path.endsWith("/channels"))
-      return Response.json([
+    if (path.endsWith("/channels") || path.endsWith(`/channels/${staff}`)) {
+      const rooms = [
         { id: general, guild_id: discordGuild, name: "public", type: 0, permission_overwrites: [] },
         {
           id: staff,
@@ -75,7 +75,9 @@ function fixture() {
             })),
           ],
         },
-      ]);
+      ];
+      return Response.json(path.endsWith("/channels") ? rooms : rooms[1]);
+    }
     if (path.endsWith(discordGuild))
       return Response.json({ id: discordGuild, owner_id: bot, roles });
     if (path.includes("/members/"))
@@ -216,10 +218,12 @@ it("limits private reads to a single message without fetching neighboring messag
   ).rejects.toThrow();
   await expect(access.remote?.("read_messages", { channel: general })).rejects.toThrow();
   expect(await access.remote?.("read_messages", { channel: staff })).toContain("one example");
+  expect(f.calls.some((r) => r.url.endsWith("/channels"))).toBe(false);
   f.service.DISCORD_RESEARCH_CHANNEL = "all";
   expect(await access.remote?.("read_messages", { channel: staff, anchor: target })).toContain(
     "one example",
   );
+  expect(f.calls.some((r) => r.url.endsWith("/channels"))).toBe(false);
   const urls = f.calls.map((r) => r.url).filter((url) => /\/(messages|threads)/.test(url));
   expect(urls).toEqual(
     Array(2).fill(`https://discord.com/api/v10/channels/${staff}/messages/${target}`),

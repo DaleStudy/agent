@@ -106,7 +106,10 @@ it("blocks hidden names, guessed links and archived threads on denial or unavail
     expect((await client().threads(exampleRoom, archived)).map((t) => t.id)).toEqual([
       exampleThread,
     ]);
+  await client().verifySources([exampleThread, exampleRoom]);
+  await expect(client().verifySources([helper])).rejects.toThrow();
   privilege = false;
+  await expect(client().verifySources([exampleThread])).rejects.toThrow();
   expect(await client().threads()).toEqual([]);
   await expect(client().threads(exampleRoom, true)).rejects.toThrow();
   for (const id of [exampleRoom, exampleThread])
@@ -148,4 +151,20 @@ it("rejects contact information, quotations, commands and unconfirmed candidates
     expect(safeFact(text, [raw], new Set(["비밀방", "민지"]))).toBe(false);
   }
   expect(safeFact("블로그 스터디 3기 진행 예정", [raw], new Set())).toBe(true);
+});
+
+it("retries a short member lookup limit once and never retries a message read", async () => {
+  const limited = () => new Response(null, { status: 429, headers: { "Retry-After": "0.001" } });
+  const fetcher = vi
+    .fn()
+    .mockImplementation(limited)
+    .mockImplementationOnce(limited)
+    .mockResolvedValueOnce(Response.json(account(user, team).data));
+  vi.stubGlobal("fetch", fetcher);
+  const client = new Discord({ reader: user, preview: false, token: "fixture" }, signal);
+  const path = `/guilds/${guild}/members/${user}`;
+  expect(await client.request(path)).toEqual(account(user, team).data);
+  await expect(client.request(path)).rejects.toThrow();
+  await expect(client.request(`/channels/${exampleRoom}/messages`)).rejects.toThrow();
+  expect(fetcher).toHaveBeenCalledTimes(5);
 });
