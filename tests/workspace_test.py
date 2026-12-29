@@ -110,6 +110,12 @@ class Workspace(unittest.TestCase):
         self.assertIn("Writing status", result["en.ts"])
         self.assertLess(len(result["en.ts"]), 3100)
 
+    def test_keeps_exact_titles_after_repeated_mentions(self):
+        text = ('name: "Writing group member", cohort info\n' + 'x' * 1500) * 8
+        (self.root / "app.ts").write_text(text + 'title: "Writing group", tag: "Cohort 7"')
+        result = self.call(action="read", paths=["app.ts"], terms=["Writing group", "cohort"])
+        self.assertIn('tag: "Cohort 7"', result["app.ts"])
+
     def test_stays_in_repository(self):
         (self.root / "link").symlink_to("a.txt")
         for name in ["../a.txt", "/tmp/other", ".git/config", "link"]:
