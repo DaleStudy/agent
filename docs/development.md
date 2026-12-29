@@ -1,8 +1,19 @@
 # 개발과 배포
 
-[Bun](https://bun.sh/)과 Git을 설치한다. Sandbox 테스트에는 Python 3가 필요하다. 기본 테스트에는 운영진 계정, API 키, Docker가 필요하지 않다.
+## PR 미리보기
+
+[PR 워크플로](../.github/workflows/pr.yml)가 빌드, 타입 검사, 린트와 테스트를 실행한다. 같은 저장소에서 사용자가 `main`으로 보낸 PR은 검사 통과 후 `preview` 환경에 배포한다. 포크와 봇이 연 PR에서는 배포를 건너뛴다.
+
+1. PR에서 `preview` 배포 링크를 연다. 주소는 `https://dalestudy-agent-pr-<번호>.dalestudy.workers.dev`다.
+2. 운영진 GitHub 계정으로 로그인하고 화면 상단에 **미리보기 · 모의 실행** 표시가 있는지 확인한다.
+3. **새 작업 세션**에서 PR에 적힌 요청을 실행한다. 예를 들어 “디자인시스템 채널에서 논의한 버튼 문제와 해결 계획을 출처와 함께 요약해 줘”라고 요청하면 키보드 포커스 테두리 문제와 접근성 테스트 계획을 예시 대화에서 확인할 수 있다.
+4. 응답과 출처를 기대 결과와 비교한다. 게시 흐름을 바꿨다면 승인 전 변경안, 취소, 모의 실행 결과도 확인한다.
+
+미리보기에서 Workers AI와 GitHub 공개 자료 조회는 실제로 동작한다. Discord는 예시 데이터를 사용하고 GitHub와 Discord에 게시하는 작업은 모의 실행한다. 운영 환경과 별도로 PR마다 Worker, D1, R2 버킷, 세션과 Sandbox를 할당한다. Sandbox 컨테이너는 작업 직후 종료하지만 PR을 닫아도 배포 리소스는 자동 삭제되지 않는다.
 
 ## 검증하기
+
+[Bun](https://bun.sh/)과 Git을 설치한다. Sandbox 테스트에는 Python 3가 필요하다. 기본 테스트에는 운영진 계정, API 키, Docker가 필요하지 않다.
 
 저장소 루트에서 [CI](../.github/workflows/pr.yml)와 같은 순서로 검사한다. 새로 복제했다면 타입 검사 전에 빌드를 실행해 라우트 트리를 생성한다.
 
@@ -37,11 +48,7 @@ bun run dev
 
 `bun run dev --mode remote`는 Workers AI를 연결한다. 실제 추론에는 Cloudflare 계정 사용량이 발생한다.
 
-## PR 미리보기
-
-[PR 워크플로](../.github/workflows/pr.yml)가 빌드, 타입 검사, 린트와 테스트를 실행한다. 같은 저장소에서 사용자가 `main`으로 보낸 PR은 검사 통과 후 `preview` 환경에 배포한다. 포크와 봇이 연 PR에서는 배포를 건너뛴다.
-
-각 PR에는 별도의 Worker, D1, R2 버킷, 세션과 Sandbox를 할당한다. 배포 주소는 `https://dalestudy-agent-pr-<번호>.dalestudy.workers.dev`다. 미리보기에서도 GitHub 공개 자료와 Workers AI를 실제로 사용하며 사용량 집계는 D1별로 분리된다. 이슈와 PR 승인 시 GitHub에 쓰기 요청을 보내지 않고 `simulated: true`를 반환한다. PR을 닫아도 배포 리소스는 자동 삭제되지 않는다. Sandbox 컨테이너는 작업 직후 종료한다.
+## 미리보기 배포 설정
 
 Sandbox를 포함한 배포에는 Docker Buildx와 Cloudflare Containers, R2 접근 권한이 필요하다. 자동 배포에는 저장소 변수 `WORKERS_SUBDOMAIN=dalestudy`와 조직의 Actions 시크릿 `CLOUDFLARE_API_TOKEN` 접근 권한이 필요하다. 로컬에서는 Wrangler에 로그인하고 jq를 설치한 뒤 검토한 커밋에서 `bun run preview <PR 번호>`를 실행한다.
 

@@ -8,13 +8,11 @@
 
 이렇게 요청하면 에이전트가 공개 채널에서 공지를 찾고 홈페이지 저장소의 문구와 대조합니다. 운영진은 출처, 변경 내역, 테스트 결과를 검토한 뒤 PR을 열거나 취소할 수 있습니다. GitHub와 Discord에 변경을 게시하려면 요청자의 승인이 필요합니다.
 
-**서비스는 달레 스터디 운영진만 이용할 수 있습니다.** 로컬에서도 운영진 로그인과 Workers AI 연결 없이는 에이전트와 대화할 수 없습니다.
+운영 서비스와 PR 미리보기에는 달레 스터디 운영진만 로그인할 수 있습니다.
 
 [사용법과 예시](docs/usage.md) · [제품 설계](docs/README.md) · [기술 스택](docs/stack.md) · [개발과 배포](docs/development.md)
 
 ## 기여하기
-
-운영진 계정이나 API 키 없이도 [자동화 테스트](docs/development.md#검증하기)를 실행하고, 미리 기록한 모델 응답으로 [도구 사용을 검증](eval/tools.md)할 수 있습니다.
 
 [열린 이슈](https://github.com/DaleStudy/agent/issues)를 살펴보고 관심 있는 이슈에 댓글을 남겨 주세요. 처음이라면 [good first issue](https://github.com/DaleStudy/agent/labels/good%20first%20issue)와 [달레 스터디 기여 가이드](https://github.com/DaleStudy/.github/blob/main/CONTRIBUTING.md)를 참고하세요. 새로운 사용 예시를 제안하거나 문서에서 막힌 부분을 알려 주셔도 좋습니다.
 
@@ -24,9 +22,13 @@
 | 대화 화면이나 승인 과정 개선 | [화면 구성](src/ui) · [달레 UI](https://github.com/DaleStudy/daleui) | [화면 테스트](tests/ui.test.ts) |
 | Discord 조사와 GitHub 변경안 연결 개선 | [도구 선택](src/server/research.ts) · [변경 근거](src/server/change-evidence.ts) | [PR 준비 테스트](tests/pull.test.ts) |
 
-브랜치를 만들어 작업한 뒤 [검증 방법](docs/development.md#검증하기)에 따라 테스트해 주세요. PR에는 바꾼 이유와 확인한 결과를 적어 주세요. 공개 이슈나 테스트에는 실제 대화와 개인정보 대신 가상 예시를 사용해 주세요.
+### 변경 사항 확인하기
 
-같은 저장소에서 만든 PR은 검사를 통과하면 [미리보기](docs/development.md#pr-미리보기)가 배포됩니다. 포크에서 보낸 PR은 CI 검사만 실행합니다.
+**실제 화면과 AI 응답은 [PR 미리보기](docs/development.md#pr-미리보기)에서 확인합니다.** 이 저장소의 브랜치에서 `main`으로 PR을 보내면 CI 통과 후 미리보기가 배포됩니다. 운영진은 PR의 `preview` 배포 링크에서 로그인한 뒤 **미리보기 · 모의 실행** 표시를 확인해 주세요.
+
+포크에서 보낸 PR에는 미리보기가 배포되지 않습니다. 미리보기를 이용할 수 없다면 PR 본문에 **테스트할 요청과 기대 결과**를 적어 운영진에게 확인을 요청해 주세요. 실제 대화나 개인정보는 가상 예시로 바꿔 주세요.
+
+[자동화 테스트](docs/development.md#검증하기)와 [기록된 응답을 이용한 평가](eval/tools.md)는 운영진 계정이나 API 키 없이도 실행할 수 있습니다.
 
 ## 기여자
 
