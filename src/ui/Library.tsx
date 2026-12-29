@@ -185,25 +185,27 @@ export function SessionOptions({
       </Button>
       {open && (
         <div className="options">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (title.trim()) {
-                void manage(session.id, "rename", title);
-                toggle(false);
-              }
-            }}
-          >
-            <input
-              aria-label="세션 제목"
-              maxLength={100}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-            <Button type="submit" size="sm" disabled={busy || !title.trim()}>
-              저장
-            </Button>
-          </form>
+          {!session.restricted && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (title.trim()) {
+                  void manage(session.id, "rename", title);
+                  toggle(false);
+                }
+              }}
+            >
+              <input
+                aria-label="세션 제목"
+                maxLength={100}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+              <Button type="submit" size="sm" disabled={busy || !title.trim()}>
+                저장
+              </Button>
+            </form>
+          )}
           <div className="issueRow">
             <Button
               size="sm"

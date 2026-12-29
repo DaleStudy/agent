@@ -9,6 +9,7 @@ export function PullCard({
   busy,
   preview,
   onDecision,
+  restricted,
   onRevise,
 }: ReviewActions & { issue: IssueProposal; previous?: IssueProposal; current: boolean }) {
   const { pull: p, state, repo } = issue;
@@ -110,7 +111,7 @@ export function PullCard({
               {preview ? "승인 · 모의 실행" : p.followup ? "승인 후 푸시" : "승인 후 PR 생성"}
             </Button>
           )}
-          {reviewing && (
+          {!restricted && reviewing && (
             <Button variant="outline" disabled={busy} onClick={onRevise}>
               수정 요청
             </Button>

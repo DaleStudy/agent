@@ -24,7 +24,9 @@ export const channel = z.object({
       archive_timestamp: z.string().optional(),
     })
     .optional(),
-  permission_overwrites: z.array(z.object({ id, deny: z.string(), allow: z.string() })).optional(),
+  permission_overwrites: z
+    .array(z.object({ id, type: z.number().optional(), deny: z.string(), allow: z.string() }))
+    .optional(),
 });
 export type Channel = z.infer<typeof channel>;
 export const channels = z

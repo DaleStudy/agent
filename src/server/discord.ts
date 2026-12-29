@@ -21,6 +21,8 @@ import {
   id,
 } from "./discord-data";
 
+import { readers } from "./discord-permissions";
+
 export { DiscordDenied } from "./discord-data";
 export const message = z.object({
   id,
@@ -59,7 +61,15 @@ const examples: Channel[] = [
   { id: "1229860988170403901", name: "리트코드", type: 0 },
   { id: "1513687699729416232", name: "블로그-스터디", type: 15 },
 ];
-export type Access = { preview: boolean; token?: string };
+export const exampleRoom = "100000000000000991";
+export const exampleThread = "100000000000000992";
+export type Access = {
+  preview: boolean;
+  token?: string;
+  reader?: string;
+  channel?: string;
+  beforeRead?: (room: string) => Promise<void>;
+};
 export class Discord {
   private channels?: Channel[];
   private roleData?: unknown;
@@ -80,7 +90,8 @@ export class Discord {
     private signal: AbortSignal,
   ) {}
   async request(path: string, body?: unknown, method = body ? "POST" : "GET") {
-    if (this.access.preview || !this.access.token) throw new DiscordDenied();
+    if ((this.access.reader && method !== "GET") || this.access.preview || !this.access.token)
+      throw new DiscordDenied();
     const response = await fetch(`https://discord.com/api/v10${path}`, {
       method,
       headers: {
@@ -109,7 +120,31 @@ export class Discord {
   }
   async list() {
     if (this.channels) return this.channels;
-    if (this.access.preview) return examples;
+    if (this.access.preview)
+      return this.access.reader?.startsWith("allowed:")
+        ? [...examples, { id: exampleRoom, name: "운영진", type: 0 }]
+        : examples;
+    if (this.access.reader) {
+      const [server, bot, rooms] = await Promise.all([
+        this.request(`/guilds/${discordGuild}`),
+        this.request("/users/@me").then((value) => z.object({ id }).parse(value)),
+        this.request(`/guilds/${discordGuild}/channels`),
+      ]);
+      const accounts = await Promise.all(
+        [id.parse(this.access.reader), bot.id].map(async (id) => ({
+          id,
+          data: await this.request(`/guilds/${discordGuild}/members/${id}`),
+        })),
+      );
+      this.channels = channels
+        .parse(rooms)
+        .filter(readers(server, accounts))
+        .filter(
+          (c) =>
+            !this.access.channel || this.access.channel === "all" || c.id === this.access.channel,
+        );
+      return this.channels;
+    }
     const [data, roles] = await Promise.all([
       this.request(`/guilds/${discordGuild}/channels`),
       this.request(`/guilds/${discordGuild}/roles`),
@@ -151,7 +186,10 @@ export class Discord {
         },
       ];
       return {
-        items: archived ? [] : rows.filter((t) => !parent || parent === t.parent_id),
+        items: (archived
+          ? []
+          : [...rows, { id: exampleThread, type: 11, name: "모집 공지", parent_id: exampleRoom }]
+        ).filter((t) => parents.some((p) => p.id === t.parent_id)),
         more: false,
         cursor: undefined,
         partial: false,
@@ -209,36 +247,50 @@ export class Discord {
     return found;
   }
   async messages(value: string, limit: number, anchor?: string, query?: string) {
+    if (this.access.reader) {
+      if (!this.access.beforeRead) throw new DiscordDenied();
+      await this.access.beforeRead(value);
+    }
     const room = await this.resolve(value);
     if ([15, 16].includes(room.type)) throw new DiscordDenied();
     const params = new URLSearchParams({ limit: String(query ? 100 : limit) });
     if (anchor) params.set("around", anchor);
     const rows = this.access.preview
-      ? value === examplePost.id
+      ? [exampleRoom, exampleThread].includes(value)
         ? [
-            examplePost,
-            ...["잘 읽었어요.", "다음 글도 기대할게요."].map((content, i) => ({
-              id: String(100000000000000111n + BigInt(i)),
-              channel_id: value,
-              content,
-              author: { username: "진우" },
-            })),
-          ]
-        : [
             {
-              id: "100000000000000101",
+              id: "100000000000000993",
               channel_id: value,
-              author: { username: "민지" },
-              content: "키보드로 버튼에 포커스하면 테두리가 사라져요.",
-              reactions: [{ emoji: { name: "👍" }, count: 3, me: false }],
-            },
-            {
-              id: "100000000000000102",
-              channel_id: value,
-              author: { username: "진우" },
-              content: "이번 주에는 포커스 표시를 수정하고 접근성 테스트를 추가하기로 했어요.",
+              author: { username: "운영자" },
+              content:
+                "블로그 스터디 2기 활동을 마쳤습니다. 다음 3기는 진행 예정으로 확정했고 아직 모집을 시작하지 않았습니다.",
             },
           ]
+        : value === examplePost.id
+          ? [
+              examplePost,
+              ...["잘 읽었어요.", "다음 글도 기대할게요."].map((content, i) => ({
+                id: String(100000000000000111n + BigInt(i)),
+                channel_id: value,
+                content,
+                author: { username: "진우" },
+              })),
+            ]
+          : [
+              {
+                id: "100000000000000101",
+                channel_id: value,
+                author: { username: "민지" },
+                content: "키보드로 버튼에 포커스하면 테두리가 사라져요.",
+                reactions: [{ emoji: { name: "👍" }, count: 3, me: false }],
+              },
+              {
+                id: "100000000000000102",
+                channel_id: value,
+                author: { username: "진우" },
+                content: "이번 주에는 포커스 표시를 수정하고 접근성 테스트를 추가하기로 했어요.",
+              },
+            ]
       : message.array().parse(await this.request(`/channels/${value}/messages?${params}`));
     if (anchor && !rows.some((m) => m.id === anchor && m.channel_id === value))
       throw new DiscordDenied();
@@ -251,6 +303,7 @@ export class Discord {
       .slice(0, limit);
   }
   async destination(value: string, reply?: string) {
+    if (this.access.reader) throw new DiscordDenied();
     const room = await this.resolve(value);
     if ([15, 16].includes(room.type) || room.thread_metadata?.locked) throw new DiscordDenied();
     if (reply) {
@@ -391,11 +444,14 @@ export async function withDiscord<T>(
   try {
     await Promise.all([client.connect(a), server.connect(b)]);
     const { tools } = await client.listTools();
-    const names = tools.map((t) => t.name);
+    const allowed = tools.filter(
+      (t) => !access.reader || ["list_channels", "list_threads", "read_messages"].includes(t.name),
+    );
+    const names = allowed.map((t) => t.name);
     return await work({
       names,
       catalog: JSON.stringify(
-        tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+        allowed.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
       ),
       async call(name, args) {
         signal.throwIfAborted();

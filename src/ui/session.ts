@@ -48,6 +48,7 @@ export function watchSession(
       receive({ overview, detail });
       if (overview.running || detail?.session?.status === "running")
         poll = setTimeout(refresh, 5000);
+      else if (detail?.session?.restricted) poll = setTimeout(refresh, 30000);
     } catch (error) {
       if (signal.aborted) return;
       fail(error);

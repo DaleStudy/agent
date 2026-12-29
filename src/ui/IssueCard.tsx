@@ -1,8 +1,10 @@
 import { Button, Tag } from "daleui";
-import type { BatchChoice } from "../protocol";
+import type { BatchChoice, ReleaseChoice } from "../protocol";
 import { type Choice, type IssueAction, type IssueProposal, issueBody } from "../protocol";
 
 export interface ReviewActions {
+  restricted?: boolean;
+  onPrepare?: (choice: ReleaseChoice) => void;
   preview?: boolean;
   busy?: boolean;
   onDecision?: (action: IssueAction, choices?: Choice[] | BatchChoice[]) => void;
@@ -29,6 +31,7 @@ export function IssueCard({
   busy,
   preview,
   onDecision,
+  restricted,
   onRevise,
   onContinue,
 }: ReviewActions & { issue: IssueProposal; previous?: IssueProposal; current: boolean }) {
@@ -114,7 +117,7 @@ export function IssueCard({
                 등록할 최종안 준비
               </Button>
             )}
-            {(ready || state === "draft") && (
+            {!restricted && (ready || state === "draft") && (
               <Button disabled={busy} variant="outline" onClick={onRevise}>
                 수정 요청
               </Button>

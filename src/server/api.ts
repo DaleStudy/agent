@@ -1,11 +1,14 @@
 import { getAgentByName } from "agents";
 import { z } from "zod";
-import type { IssueProposal } from "../protocol";
+import type { IssueProposal, Release } from "../protocol";
 import { accessRemote } from "./access-remote";
 import { decideBatch } from "./access-review";
 import { type AuthEnv, authenticate, authRoute, type Identity, issueToken } from "./auth";
+import { publicRequest, selectFacts } from "./disclosure";
 import { Discord, DiscordDenied, postDiscord } from "./discord";
 import { ThreadCreated } from "./discord-actions";
+import { discordLinkRoute, enabled, linked } from "./discord-link";
+import { DiscordScope } from "./discord-scope";
 import { fileKey, type Upload, uploads } from "./files";
 import { githubAs } from "./github-user";
 import { publish } from "./issue-publish";
@@ -17,6 +20,8 @@ import { Store } from "./store";
 type Resources = {
   DB: D1Database;
   DISCORD_TOKEN?: string;
+  DISCORD_CLIENT_ID?: string;
+  DISCORD_RESEARCH_CHANNEL?: string;
   AI: Ai;
   PATCHES: R2Bucket;
   SESSIONS: DurableObjectNamespace<ResearchSession>;
@@ -28,7 +33,8 @@ async function identity(request: Request, env: Bindings) {
   const { pathname } = new URL(request.url);
   const role =
     (request.method === "GET" && pathname === "/api/sessions") || pathname.startsWith("/api/admin");
-  const catalog = request.method === "POST" && pathname.endsWith("/ask");
+  const catalog =
+    request.method === "POST" && (pathname.endsWith("/ask") || pathname.endsWith("/prepare"));
   if (env.PREVIEW !== "true") return authenticate(request, env, role, catalog);
   const response = await env.LOGIN.fetch(
     new URL(role ? "/identity?role=1" : catalog ? "/identity?catalog=1" : "/identity", request.url),
@@ -64,6 +70,9 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
   if (!user) return error(401, "로그인이 필요합니다.");
   const owner = user.id;
   const store = new Store(env.DB);
+  if (pathname.startsWith("/api/discord/")) return discordLinkRoute(request, env, owner);
+  const denied = () => error(409, "Discord 계정 연결과 채널 열람 권한을 확인해 주세요.");
+  const scopeFor = (id: string) => new DiscordScope(env, id, owner, AbortSignal.timeout(90000));
   if (pathname.startsWith("/api/admin")) {
     if (!user.admin) return error(403, "관리자 권한이 필요합니다.");
     if (pathname === "/api/admin" && request.method === "GET") return json(await store.dashboard());
@@ -81,15 +90,26 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
       await agent.stop();
       return new Response(null, { status: 202 });
     }
+    const messages = await store.messages(id);
+    const steps = await agent.steps();
+    if (session.restricted && !(await scopeFor(id).allowed())) return denied();
     return json({
       session,
-      messages: await store.messages(id),
-      steps: await agent.steps(),
+      messages,
+      steps,
       error: null,
     });
   }
   if (pathname === "/api/sessions") {
-    if (post) return json(await store.create(owner, user.login), 201);
+    const account = await linked(env.DB, owner);
+    if (post) {
+      const restricted = new URL(request.url).searchParams.has("private");
+      if (restricted && (!account || !enabled(env))) return denied();
+      return json(
+        await store.create(owner, user.login, restricted ? account?.version : undefined),
+        201,
+      );
+    }
     if (request.method !== "GET") return notFound();
     const params = new URL(request.url).searchParams;
     const folder = z
@@ -100,6 +120,8 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
       store.usage(owner),
     ]);
     return json({
+      canLink: enabled(env),
+      discordAccount: env.PREVIEW === "true" ? account?.member.split(":")[0] : account?.member,
       login: user.login,
       admin: user.admin === true,
       sessions,
@@ -110,7 +132,8 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
   }
   const file = pathname.match(/^\/api\/sessions\/([a-f0-9-]{36})\/files\/([a-f0-9-]{36})$/);
   if (file && request.method === "GET") {
-    if (!(await store.owned(owner, file[1]))) return notFound();
+    const session = await store.owned(owner, file[1]);
+    if (!session || session.restricted) return notFound();
     const object = await env.PATCHES.get(fileKey(file[1], file[2]));
     if (!object) return notFound();
     return new Response(object.body, {
@@ -124,7 +147,7 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
     });
   }
   const match = pathname.match(
-    /^\/api\/sessions\/([a-f0-9-]{36})(?:\/(ask|stop|events|issue|manage))?$/,
+    /^\/api\/sessions\/([a-f0-9-]{36})(?:\/(ask|stop|events|issue|manage|prepare))?$/,
   );
   if (!match) return notFound();
   const [, id, action] = match;
@@ -144,8 +167,19 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
   const session = await store.owned(owner, id);
   if (!session) return notFound();
   const agent = await getAgentByName(env.SESSIONS, id);
+  const scope = session.restricted ? scopeFor(id) : undefined;
   if (request.method === "GET" && !action) {
     const [messages, history] = await Promise.all([store.messages(id), agent.historyByJob()]);
+    if (scope && !(await scope.allowed())) {
+      if (session.status === "running") await agent.stop();
+      return json({
+        session,
+        messages: [],
+        steps: [],
+        locked: true,
+        error: "Discord 열람 권한을 확인할 수 없어 내용을 숨겼어요.",
+      });
+    }
     const steps = messages.filter((m) => m.role === "user").flatMap((m) => history[m.id] ?? []);
     return json({
       session,
@@ -161,14 +195,28 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
     );
   }
   if (!post) return notFound();
+  if (scope && action !== "stop" && !(await scope.allowed())) return denied();
   if (action === "issue") {
     const decision = await request
-      .json<{ message?: unknown; action?: unknown }>()
+      .json<{ message?: unknown; action?: unknown; revision?: unknown }>()
       .catch(() => null);
     const current = await store.latest(id);
     const issue = current?.issue;
     const conflict = () => error(409, "최신 작업 상태를 확인한 뒤 다시 시도해 주세요.");
     if (!current || !issue || decision?.message !== `${current.id}-reply`) return conflict();
+    if (
+      scope &&
+      (issue.batch ||
+        issue.discord ||
+        issue.changes ||
+        !issue.revision ||
+        decision.revision !== issue.revision ||
+        (decision.action !== "cancel" && (issue.facts || Date.now() - current.updated > 900000)))
+    )
+      return conflict();
+    const beforeWrite = scope
+      ? async () => Date.now() - current.updated <= 900000 && (await scope.allowed())
+      : undefined;
     if (issue.batch) {
       const preview = env.PREVIEW === "true";
       if (issue.simulated !== preview) return conflict();
@@ -273,7 +321,7 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
     if (issue.changes || issue.pull) {
       const token = env.PREVIEW === "true" ? null : await issueToken(request, env);
       if (!token && env.PREVIEW !== "true") return error(401, "로그인이 필요합니다.");
-      const account = token ? { ...user, token } : null;
+      const account = token ? { ...user, token, beforeWrite } : null;
       const transition = (from: IssueProposal, to: IssueProposal) =>
         store.transition(id, current.id, from, to);
       const label = issue.pull
@@ -313,7 +361,7 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
       const claimed: IssueProposal = { ...issue, state: "publishing", problem: undefined };
       if (!(await change(claimed))) return conflict();
       const result: IssueProposal = token
-        ? await publish(issue, { ...user, token })
+        ? await publish(issue, { ...user, token, beforeWrite })
         : { ...issue, state: "published", simulated: true };
       if (!(await store.transition(id, current.id, claimed, result))) return conflict();
       await agent.issueChanged(
@@ -326,10 +374,50 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
       );
     }
   } else if (action === "stop") await agent.stop();
-  else if (action === "ask") {
-    const body = request.headers.get("content-type")?.startsWith("multipart/form-data")
-      ? await uploads(request).catch(() => null)
-      : await request.json<{ id?: unknown; text?: unknown; retryOf?: unknown }>().catch(() => null);
+  else if (action === "ask" || action === "prepare") {
+    let release: Release | undefined;
+    if (action === "prepare") {
+      if (!scope) return notFound();
+      const current = await store.latest(id);
+      const input = await request.json().catch(() => null);
+      if (!current?.issue || Date.now() - current.updated > 900000)
+        return error(409, "검토 시간이 지났어요. 다시 조사해 주세요.");
+      const { issue } = current;
+      const continued = z
+        .strictObject({ revision: z.uuid(), duplicate: z.literal(true) })
+        .safeParse(input).data;
+      release =
+        continued &&
+        issue.revision === continued.revision &&
+        issue.state === "duplicate" &&
+        issue.discordSummary
+          ? {
+              kind: "issue",
+              repo: issue.repo,
+              facts: issue.discordSummary.split("\n"),
+              revision: continued.revision,
+              duplicate: true,
+            }
+          : selectFacts(issue, input);
+      if (
+        !release ||
+        !user.catalog?.some(
+          (r) =>
+            r.private === false &&
+            r.owner.login === "DaleStudy" &&
+            !r.archived &&
+            r.name.toLowerCase() === release?.repo.toLowerCase(),
+        )
+      )
+        return error(409, "선택한 사실과 DaleStudy 공개 저장소를 확인해 주세요.");
+    }
+    const body = release
+      ? { id: crypto.randomUUID(), text: publicRequest(release) }
+      : request.headers.get("content-type")?.startsWith("multipart/form-data")
+        ? await uploads(request).catch(() => null)
+        : await request
+            .json<{ id?: unknown; text?: unknown; retryOf?: unknown }>()
+            .catch(() => null);
     if (!body)
       return error(
         400,
@@ -347,16 +435,26 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
       "files" in body && request.headers.get("content-type")?.startsWith("multipart/form-data")
         ? (body.files as Upload[])
         : [];
+    if (scope && files.length) return error(400, "비공개 조사에는 파일을 첨부할 수 없어요.");
     const retryOf =
       "retryOf" in body && typeof body.retryOf === "string" ? body.retryOf : undefined;
-    const result = await agent.ask(owner, body.id, body.text.trim(), files, retryOf, user.catalog, {
-      origin,
-      cookie:
-        request.headers
-          .get("cookie")
-          ?.split(/;\s*/)
-          .find((value) => value.startsWith("__Host-session=")) ?? "",
-    });
+    const result = await agent.ask(
+      owner,
+      body.id,
+      body.text.trim(),
+      files,
+      retryOf,
+      user.catalog,
+      {
+        origin,
+        cookie:
+          request.headers
+            .get("cookie")
+            ?.split(/;\s*/)
+            .find((value) => value.startsWith("__Host-session=")) ?? "",
+      },
+      release,
+    );
     if (result === "limit")
       return error(429, "동시 실행 한도에 도달했거나 오늘 남은 사용량이 부족해요.");
     if (result === "busy") return error(409, "이 세션에서 이미 조사 중이에요.");

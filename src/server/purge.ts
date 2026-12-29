@@ -4,6 +4,7 @@ import { Store } from "./store";
 
 export async function purgeExpired(env: Bindings) {
   const store = new Store(env.DB);
+  await env.DB.prepare("DELETE FROM discord_states WHERE expires<=?").bind(Date.now()).run();
   const failed = [];
   for (const { id } of await store.expired()) {
     try {

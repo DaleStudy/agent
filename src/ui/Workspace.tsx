@@ -1,4 +1,4 @@
-import type { BatchChoice } from "../protocol";
+import type { BatchChoice, ReleaseChoice } from "../protocol";
 import "./operations.css";
 import { Button, Card, HStack, Icon, Spinner, Tag, VStack } from "daleui";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
@@ -10,6 +10,7 @@ import { ChangeReview } from "./ChangeReview";
 import { DiscordCard } from "./DiscordCard";
 import { IssueCard, type ReviewActions } from "./IssueCard";
 import { Alerts, Library, SessionOptions, State } from "./Library";
+import { DiscordAccount, FactReview } from "./PrivateResearch";
 import { PullCard } from "./PullCard";
 import {
   attachmentError,
@@ -118,7 +119,9 @@ export function Conversation({
                 message.issue.state,
               )) && <Answer text={message.text} sources={message.sources} />}
             <Sources sources={message.sources} />
-            {message.issue?.batch ? (
+            {message.issue?.facts ? (
+              <FactReview issue={message.issue} current={message === latest} {...review} />
+            ) : message.issue?.batch ? (
               <BatchCard
                 key={message.issue.revision}
                 issue={message.issue}
@@ -200,7 +203,19 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
   const [id, setId] = useState<string>();
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [loadError, setLoadError] = useState("");
+  const [restricted, setRestricted] = useState(false);
   const [actionError, setActionError] = useState("");
+  useEffect(() => {
+    const status = new URLSearchParams(location.search).get("discord");
+    if (!status) return;
+    if (status !== "linked")
+      setActionError(
+        status === "cancelled"
+          ? "Discord 연결을 취소했어요."
+          : "Discord 연결에 실패했어요. 서버 가입 여부와 기존 연결을 확인해 주세요.",
+      );
+    history.replaceState(history.state, "", location.pathname);
+  }, []);
   const [menu, setMenu] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const closeMenu = useRef<HTMLButtonElement>(null);
@@ -235,7 +250,12 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
       },
       (error) => {
         if (error instanceof SignedOut || error instanceof SessionUnavailable) reset(error);
-        else setLoadError("작업 세션을 불러오지 못했어요.");
+        else {
+          setSnapshot((old) =>
+            old?.detail?.session.restricted ? { overview: old.overview } : old,
+          );
+          setLoadError("작업 세션을 불러오지 못했어요.");
+        }
       },
       true,
     );
@@ -265,6 +285,7 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
   const { overview } = snapshot;
   if (admin && overview.admin) return <Admin back={() => setAdmin(false)} logout={logout} />;
   const detail = snapshot.detail?.session.id === id ? snapshot.detail : undefined;
+  const privateMode = id ? !!detail?.session.restricted : restricted;
   const running = detail?.session.status === "running";
   const loading = Boolean(id && !detail);
   const limit = quotaMessage(overview.running, overview.neurons);
@@ -274,11 +295,12 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
   const blocked =
     !!latest?.issue &&
     ["publishing", "board", "uncertain", "retry", "duplicate"].includes(latest.issue.state);
-  const inputDisabled = busy || loading || running || blocked;
+  const inputDisabled = detail?.locked || busy || loading || running || blocked;
   const canAsk = !inputDisabled && !!draft.trim() && !limit;
 
   function attach(incoming: FileList) {
     if (inputDisabled || !incoming.length) return;
+    if (privateMode) return setActionError("비공개 조사에는 파일을 첨부할 수 없어요.");
     const selected = [...files, ...incoming];
     const error = attachmentError(selected);
     setActionError(error);
@@ -292,6 +314,7 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
       return;
     }
     setFiles([]);
+    setRestricted(false);
     setId(next);
     history.replaceState(history.state, "", next ? `#${next}` : location.pathname);
     setMenu(false);
@@ -346,6 +369,24 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
     }
   }
 
+  async function prepare(choice: ReleaseChoice | { duplicate: true; revision: string }) {
+    if (busy) return;
+    setBusy(true);
+    setActionError("");
+    try {
+      await request(`/api/sessions/${id}/prepare`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(choice),
+      });
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "다시 조사해 주세요.");
+    } finally {
+      await watcher.current?.refresh();
+      setBusy(false);
+    }
+  }
+
   async function submit(retry = false, continuation?: string) {
     if (
       busy ||
@@ -358,7 +399,10 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
     let session = id;
     try {
       if (!session) {
-        const created = await request<Session>("/api/sessions", { method: "POST" });
+        const created = await request<Session>(
+          privateMode ? "/api/sessions?private=1" : "/api/sessions",
+          { method: "POST" },
+        );
         if (!watcher.current) return;
         session = created.id;
       }
@@ -423,6 +467,12 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
           <details className="account">
             <summary>@{overview.login} · 계정과 설정</summary>
             <small>조직 사용량은 UTC 기준이며 예약을 포함해요.</small>
+            <DiscordAccount
+              overview={overview}
+              refresh={() => {
+                void watcher.current?.refresh();
+              }}
+            />
             <Alerts sessions={overview.sessions} login={overview.login} />
             {overview.admin && (
               <Button
@@ -487,6 +537,10 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
             <div className="center">
               <Spinner />
             </div>
+          ) : detail?.locked ? (
+            <div className="center">
+              <p role="alert">{detail.error}</p>
+            </div>
           ) : detail?.messages.length ? (
             <Conversation
               key={id}
@@ -494,65 +548,118 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
               busy={busy}
               preview={overview.preview}
               onDecision={decide}
-              onRevise={() => {
-                setDraft((text) => text || "수정 요청 — ");
-                input.current?.focus();
-              }}
-              onContinue={(text) => void submit(false, text)}
+              restricted={privateMode}
+              onPrepare={prepare}
+              onRevise={
+                privateMode
+                  ? undefined
+                  : () => {
+                      setDraft((text) => text || "수정 요청 — ");
+                      input.current?.focus();
+                    }
+              }
+              onContinue={(text) =>
+                privateMode && latest?.issue?.revision
+                  ? void prepare({ duplicate: true, revision: latest.issue.revision })
+                  : void submit(false, text)
+              }
               retry={failed && !busy && !limit ? () => void submit(true) : undefined}
             />
           ) : (
             <div className="center">
               <div className="welcome">
-                <h2>어떤 일을 도와드릴까요?</h2>
-                <p>
-                  {overview.discord
-                    ? "Discord 대화와 GitHub 저장소를 조사하고, 게시할 내용을 검토하세요."
-                    : "저장소를 조사하거나 이슈와 PR을 준비해 보세요."}
-                </p>
-                {overview.discord && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDraft("Discord 디자인시스템 채널의 최근 대화를 요약하고 원문을 알려 줘");
-                      input.current?.focus();
-                    }}
-                  >
-                    Discord에서 최근 논의 확인하기
-                  </button>
+                {privateMode ? (
+                  <>
+                    <h2>어떤 결정을 확인할까요?</h2>
+                    <p>채널 이름이나 메시지 링크를 알려 주세요.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraft(
+                          "운영진 채널에서 확정한 내용을 보고 홈페이지의 스터디 기수와 모집 상태를 최신화해 줘.",
+                        );
+                        input.current?.focus();
+                      }}
+                    >
+                      운영진 논의로 홈페이지 최신화하기
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <h2>어떤 일을 도와드릴까요?</h2>
+                    <p>
+                      {overview.discord
+                        ? "Discord 대화와 GitHub 저장소를 조사하고, 게시할 내용을 검토하세요."
+                        : "저장소를 조사하거나 이슈와 PR을 준비해 보세요."}
+                    </p>
+                    {overview.discord && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraft(
+                            "Discord 디자인시스템 채널의 최근 대화를 요약하고 원문을 알려 줘",
+                          );
+                          input.current?.focus();
+                        }}
+                      >
+                        Discord에서 최근 논의 확인하기
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraft(example);
+                        input.current?.focus();
+                      }}
+                    >
+                      {example}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraft("커피챗 신청 안내를 개선하는 이슈를 만들어 줘");
+                        input.current?.focus();
+                      }}
+                    >
+                      커피챗 신청 안내 개선 이슈 작성
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraft("6개월 이상 활동이 없는 이슈 중 정리할 후보를 찾아 줘");
+                        input.current?.focus();
+                      }}
+                    >
+                      오래된 이슈 정리하기
+                    </button>
+                  </>
                 )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDraft(example);
-                    input.current?.focus();
-                  }}
-                >
-                  {example}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDraft("커피챗 신청 안내를 개선하는 이슈를 만들어 줘");
-                    input.current?.focus();
-                  }}
-                >
-                  커피챗 신청 안내 개선 이슈 작성
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDraft("6개월 이상 활동이 없는 이슈 중 정리할 후보를 찾아 줘");
-                    input.current?.focus();
-                  }}
-                >
-                  오래된 이슈 정리하기
-                </button>
               </div>
             </div>
           )}
         </div>
         <div className="column composer">
+          {!id &&
+            overview.canLink &&
+            (overview.discordAccount ? (
+              <label className="privateToggle">
+                <input
+                  type="checkbox"
+                  checked={restricted}
+                  disabled={busy || !!files.length}
+                  onChange={(e) => setRestricted(e.target.checked)}
+                />
+                비공개 자료 사용
+              </label>
+            ) : (
+              <small>비공개 자료를 조사하려면 ‘계정과 설정’에서 Discord 계정을 연결하세요.</small>
+            ))}
+          {privateMode && (
+            <p className="scopeNote">
+              비공개 조사 · 나와 봇이 읽을 수 있는 채널 이름과 관련 메시지를 Workers AI에 전달해요.
+              이 세션은 계속 비공개로 유지돼요.
+            </p>
+          )}
           {(loadError || actionError || (!running && limit)) && (
             <p role="alert">{loadError || actionError || limit}</p>
           )}
@@ -629,7 +736,7 @@ function SessionPage({ reset }: { reset: (error: SignedOut | SessionUnavailable)
               </Button>
             )}
           </form>
-          <small>{notice}</small>
+          <small>{privateMode ? "관리자도 열람 사유와 Discord 권한이 필요해요." : notice}</small>
         </div>
       </main>
     </div>
