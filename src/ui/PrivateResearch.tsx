@@ -77,7 +77,7 @@ export function DiscordAccount({ overview, refresh }: { overview: Overview; refr
         </Button>
       )}
       {account && !overview.canResearch && (
-        <small>실제 비공개 채널 조사는 아직 열리지 않았어요.</small>
+        <small>Discord 연결 상태를 확인할 수 없어요. 잠시 후 다시 시도해 주세요.</small>
       )}
       {error && <small role="alert">{error}</small>}
     </div>

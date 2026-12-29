@@ -18,7 +18,6 @@ export class ResearchSession extends Agent<
     DISCORD?: Fetcher;
     DISCORD_READ?: Fetcher;
     DISCORD_CLIENT_ID?: string;
-    DISCORD_RESEARCH_CHANNEL?: string;
     AI: Ai;
     SANDBOX: DurableObjectNamespace<Sandbox>;
     PATCHES: R2Bucket;

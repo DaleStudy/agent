@@ -1,13 +1,14 @@
 import { applyD1Migrations } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
-import { discordGuild, type Session } from "../src/protocol";
+import { discordGuild, type Overview, type Session } from "../src/protocol";
 import { api, type Bindings } from "../src/server/api";
 import { Discord, withDiscord } from "../src/server/discord";
 import { callback, linked, previewOrigin } from "../src/server/discord-link";
 import { previewCallback, previewRead } from "../src/server/discord-preview";
 import { DiscordScope } from "../src/server/discord-scope";
 import { type BotEnv, previewDiscord, productionDiscord } from "../src/server/discord-service";
+import { Store } from "../src/server/store";
 
 const { DB, MIGRATIONS } = env as unknown as {
   DB: D1Database;
@@ -104,7 +105,6 @@ function fixture() {
     api(new Request(new URL(path, origin), { method, headers: { cookie, origin } }), bindings);
   return {
     call,
-    service,
     bindings,
     DISCORD_READ,
     calls,
@@ -152,8 +152,9 @@ it("revalidates the preview identity and only accepts typed reads and drafts, ne
   await expect(access.remote?.("list_channels", {})).rejects.toThrow();
   expect(f.calls).toHaveLength(0);
 });
-it("binds real preview links to one PR, enforces the rollout gate and rechecks saved sources", async () => {
+it("requires an explicit private session after linking and rechecks saved sources", async () => {
   const f = fixture();
+  expect((await f.call("/api/sessions?private")).status).toBe(409);
   const key = `pr-42:${owner}`;
   const start = await (await f.call("/api/discord/link")).json<{ url: string }>();
   const params = new URL(start.url).searchParams;
@@ -168,14 +169,18 @@ it("binds real preview links to one PR, enforces the rollout gate and rechecks s
   expect(await linked(DB, owner)).toBeNull();
   const link = await linked(DB, key);
   expect(link?.member).toBe(`pr-42:${member}`);
-  expect((await f.call("/api/sessions?private")).status).toBe(409);
-  f.service.DISCORD_RESEARCH_CHANNEL = staff;
+  const overview = await (await f.call("/api/sessions", "GET")).json<Overview>();
+  expect(overview.canResearch).toBe(true);
+  expect(overview.discordAccount).toBe(member);
+  const normal = await (await f.call("/api/sessions")).json<Session>();
+  expect(normal.restricted).toBeFalsy();
   const session = await (await f.call("/api/sessions?private")).json<Session>();
   expect(session.restricted).toBe(true);
   const scope = new DiscordScope(f.bindings, session.id, owner, signal, login);
   const access = await scope.readAccess();
   await withDiscord(access, signal, async (tools) => {
-    expect(await tools.call("list_channels", {})).not.toContain("public");
+    const list = JSON.parse(await tools.call("list_channels", {}));
+    expect(list.map((row: { id: string }) => row.id)).toEqual([general, staff]);
     await expect(tools.call("list_members", { role: "admin" })).rejects.toThrow();
     expect(await tools.call("read_messages", { channel: staff })).toContain("example");
   });
@@ -190,7 +195,7 @@ it("binds real preview links to one PR, enforces the rollout gate and rechecks s
   expect(await linked(DB, key)).toBeNull();
   await expect(access.remote?.("list_channels", {})).rejects.toThrow();
 });
-it("limits private reads to a single message without fetching neighboring messages or threads", async () => {
+it("reads only the linked message and rechecks its channel without listing all channels", async () => {
   const f = fixture();
   const target = "100000000000000084";
   const version = crypto.randomUUID();
@@ -202,32 +207,45 @@ it("limits private reads to a single message without fetching neighboring messag
     version,
     channels: [staff],
   });
-  for (const invalid of [
-    `${staff}/`,
-    `${staff}/bad`,
-    `all/${target}`,
-    `${staff}/${target}/${target}`,
-  ]) {
-    f.service.DISCORD_RESEARCH_CHANNEL = invalid;
-    await expect(check()).rejects.toThrow();
-  }
-  f.service.DISCORD_RESEARCH_CHANNEL = `${staff}/${target}`;
-  await expect(access.remote?.("list_threads", {})).rejects.toThrow();
-  await expect(
-    access.remote?.("read_messages", { channel: staff, anchor: general }),
-  ).rejects.toThrow();
-  await expect(access.remote?.("read_messages", { channel: general })).rejects.toThrow();
-  expect(await access.remote?.("read_messages", { channel: staff })).toContain("one example");
-  expect(f.calls.some((r) => r.url.endsWith("/channels"))).toBe(false);
-  f.service.DISCORD_RESEARCH_CHANNEL = "all";
+  await check();
   expect(await access.remote?.("read_messages", { channel: staff, anchor: target })).toContain(
     "one example",
   );
+  f.revoke();
+  await expect(check()).rejects.toThrow();
+  await expect(
+    access.remote?.("read_messages", { channel: staff, anchor: target }),
+  ).rejects.toThrow();
   expect(f.calls.some((r) => r.url.endsWith("/channels"))).toBe(false);
   const urls = f.calls.map((r) => r.url).filter((url) => /\/(messages|threads)/.test(url));
-  expect(urls).toEqual(
-    Array(2).fill(`https://discord.com/api/v10/channels/${staff}/messages/${target}`),
+  expect(urls).toEqual([`https://discord.com/api/v10/channels/${staff}/messages/${target}`]);
+});
+it("uses the linked member and bot permissions in production without a channel setting", async () => {
+  const f = fixture();
+  const DISCORD = {
+    fetch: (url: string, init: RequestInit) => productionDiscord(new Request(url, init), "fixture"),
+  } as unknown as Fetcher;
+  const version = crypto.randomUUID();
+  await DB.prepare("INSERT INTO discord_links(owner,member,version) VALUES (?,?,?)")
+    .bind(owner, member, version)
+    .run();
+  const session = await new Store(DB).create(owner, "ops", version);
+  const scope = new DiscordScope(
+    { DB, DISCORD, DISCORD_CLIENT_ID: bot },
+    session.id,
+    owner,
+    signal,
   );
+  const unconfigured = new DiscordScope({ DB }, session.id, owner, signal);
+  await expect(unconfigured.readAccess()).rejects.toThrow();
+  const discord = new Discord(await scope.readAccess(), signal);
+  expect((await discord.list()).map((room) => room.id)).toEqual([general, staff]);
+  await withDiscord(await scope.readAccess(), signal, async (tools) => {
+    expect(await tools.call("read_messages", { channel: staff })).toContain("example");
+  });
+  f.revoke();
+  expect(await scope.allowed()).toBe(false);
+  await expect(scope.readAccess()).rejects.toThrow();
 });
 it("only forwards supported production paths to Discord without forwarding caller headers", async () => {
   const { calls } = fixture();
