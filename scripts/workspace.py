@@ -41,20 +41,24 @@ def source(name):
 def excerpt(text, terms):
     if not terms or len(text) <= 3000:
         return text[:14000]
-    lower = text.lower()
     matches = []
     for term in terms:
-        start = 0
-        for _ in range(5):
-            pos = lower.find(term.lower(), start)
-            if pos == -1:
+        found = re.finditer(re.escape(term), text, re.IGNORECASE)
+        for i, match in enumerate(found):
+            if i == 32:
                 break
-            matches.append(pos)
-            start = pos + len(term)
-    # Prefer sections matching several keywords, preserving exact text for edits.
-    centers = sorted(matches, key=lambda p: -sum(abs(p - q) < 500 for q in matches))
+            start, end = match.span()
+            quoted = start and text[start - 1] in "'\"" and text[end:end + 1] == text[start - 1]
+            matches.append((start, term, bool(quoted)))
+
+    def relevance(match):
+        pos, term, quoted = match
+        nearby = {word for p, word, _ in matches if abs(pos - p) < 450}
+        return quoted, len(nearby), len(term)
+
+    centers = sorted(matches, key=relevance, reverse=True)
     sections = []
-    for pos in centers:
+    for pos, _, _ in centers:
         if all(abs(pos - prev) > 1000 for prev in sections):
             sections.append(pos)
             if len(sections) == 3:

@@ -382,3 +382,22 @@ it("keeps the tested research patch when a repair cannot match the file", async 
   expect(result.issue?.pull).toMatchObject({ diff: "-A\n+B", test });
   expect(result.sources).toHaveLength(1);
 });
+
+it("keeps useful search terms when a model returns extra keywords and preserves evidence on empty edits", async () => {
+  const { ask, answers, sandbox } = fixture();
+  const choice = {
+    paths: ["README.md"],
+    terms: ["", "키보드", "포커스", "버튼", "focus", "button", "keyboard", "tab"],
+  };
+  answers.splice(1, 2, { channels: [channel] }, facts, choice, { edits: [] }, choice, {
+    edits: [],
+  });
+  const result = await ask(request);
+  const read = sandbox.run.mock.calls
+    .map(([value]) => JSON.parse(value))
+    .find((c) => c.action === "read");
+  expect(read.terms).toEqual(["키보드", "포커스", "버튼", "focus", "button", "keyboard"]);
+  expect(result.issue).toBeUndefined();
+  expect(result.sources).toHaveLength(1);
+  expect(result.text).toContain("버튼 포커스를 개선합니다. [1]");
+});
