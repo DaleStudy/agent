@@ -84,6 +84,32 @@ class Workspace(unittest.TestCase):
             [{"path": "b.txt", "content": "latest\n"}],
         )
 
+    def test_builds_once_when_tests_require_generated_files(self):
+        scripts = {
+            "test": "test -e dist/page || (echo 'run bun run build first' && exit 1)",
+            "build": "mkdir dist && touch dist/page",
+        }
+        manifest = self.root / "package.json"
+        manifest.write_text(json.dumps({"name": "docs", "scripts": scripts}))
+        result = self.call(action="test")
+        self.assertTrue(result["passed"], result["output"])
+        self.assertEqual(result["output"].count("$ bun run build"), 1)
+        scripts["test"] = "echo 'run bun run build first' && exit 1"
+        scripts["build"] = "exit 0"
+        manifest.write_text(json.dumps({"name": "docs", "scripts": scripts}))
+        failed = self.call(action="test")
+        self.assertFalse(failed["passed"])
+        self.assertEqual(failed["output"].count("$ bun run build"), 1)
+
+    def test_read_relevant_sections_in_large_translations(self):
+        paths = ["ko.ts", "en.ts"]
+        for path, title in zip(paths, ["글쓰기", "Writing"]):
+            (self.root / path).write_text("x" * 20000 + title + " status")
+        result = self.call(action="read", paths=paths, terms=["글쓰기", "Writing"])
+        self.assertIn("글쓰기 status", result["ko.ts"])
+        self.assertIn("Writing status", result["en.ts"])
+        self.assertLess(len(result["en.ts"]), 3100)
+
     def test_stays_in_repository(self):
         (self.root / "link").symlink_to("a.txt")
         for name in ["../a.txt", "/tmp/other", ".git/config", "link"]:

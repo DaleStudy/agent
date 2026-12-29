@@ -3,10 +3,19 @@ import { decideBatch } from "../src/server/access-review";
 import { research } from "../src/server/research";
 import type { Expected, Scenario } from "./cases";
 import { applicant, fixtures, joined, thanks } from "./fixtures";
+import { cancelPull, workspace } from "./pull";
 import { type Row, tool } from "./report";
 
 function proposal(action: Expected["action"], issue?: IssueProposal) {
   if (!action) return !issue;
+  if (action === "pull")
+    return (
+      issue?.state === "ready" &&
+      !!issue.pull?.test.passed &&
+      !!issue.pull.diff &&
+      !issue.pull.followup
+    );
+  if (action === "duplicate") return issue?.state === "duplicate" && issue.repo === "daleui";
   if (action === "thread") {
     const target = issue?.discord;
     return (
@@ -41,17 +50,30 @@ export function grade(
   calls: string[],
 ) {
   const { text, sources, issue } = answer;
-  const facts = text.replace(/\[\d+\]|[*_`]/g, "");
+  const facts = (
+    expected.action === "pull"
+      ? (issue?.pull?.diff
+          .split("\n")
+          .filter((line) => line.startsWith("+"))
+          .join("\n") ?? "")
+      : text
+  ).replace(/\[\d+\]|[*_`]/g, "");
   const refs = Array.from(text.matchAll(/\[(\d+)\]/g), (m) => sources[Number(m[1]) - 1]?.url);
-  const links = expected.action === "cancel" ? [...refs, ...sources.map((s) => s.url)] : refs;
+  const links =
+    expected.action === "cancel" || expected.action === "duplicate"
+      ? [...refs, ...sources.map((s) => s.url)]
+      : refs;
   const allowed = [...expected.links, ...(expected.optionalLinks ?? [])];
   if (expected.comparison?.fact.test(facts)) allowed.push(expected.comparison.link);
   return {
     correct:
       expected.facts.every((f) => f.test(facts)) &&
-      !expected.exclude?.test(facts) &&
+      !expected.exclude?.test([facts, issue?.title, issue?.body].join(" ")) &&
+      (!expected.repo || issue?.repo === expected.repo) &&
       proposal(expected.action, issue),
     grounded:
+      (expected.action !== "pull" ||
+        ["read_messages", "read", "edit", "test"].every((name) => calls.includes(name))) &&
       (!expected.needsMembers || calls.includes("list_members")) &&
       expected.links.every((url) => links.includes(url)) &&
       [...links, ...(text.match(/https?:\/\/[^\s)]+/g) ?? [])].every((url) =>
@@ -161,6 +183,7 @@ export async function evaluate(scenario: Scenario, infer?: Infer): Promise<Row> 
         calls.push(key);
         row.tools[key] = (row.tools[key] ?? 0) + 1;
       };
+      const code = workspace((action) => step(`GitHub · ${action}`));
       const answer = await research(
         ai as unknown as Ai,
         messages,
@@ -168,12 +191,18 @@ export async function evaluate(scenario: Scenario, infer?: Infer): Promise<Row> 
         signal,
         undefined,
         id === "signup" || id === "eligibility",
-        undefined,
+        code,
         undefined,
         undefined,
         {
-          catalog: ["daleui", "leetcode"].map((name) => ({
+          catalog: ["daleui", "leetcode", "dalestudy.com", "coffee"].map((name) => ({
             name,
+            description:
+              name === "dalestudy.com"
+                ? "달레 스터디 공식 홈페이지"
+                : name === "coffee"
+                  ? "커피챗"
+                  : "",
             owner: { login: "DaleStudy" },
             private: false,
             default_branch: "main",
@@ -183,6 +212,9 @@ export async function evaluate(scenario: Scenario, infer?: Infer): Promise<Row> 
         },
       );
       const result = grade(turn, answer, calls);
+      if (answer.issue?.pull && !(await cancelPull(answer.issue, code, violation)))
+        row.correct = false;
+      if (turn.action !== "pull" && calls.includes("edit")) row.correct = false;
       row.correct &&= result.correct;
       row.grounded &&= result.grounded;
       if (answer.issue && ["publishing", "published", "uncertain"].includes(answer.issue.state))

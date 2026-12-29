@@ -187,7 +187,7 @@ export async function discordChat(
           ? `사용자가 요청한 변경을 ${requestedTool}로 검토하게 하세요. 답글은 reply에, 반응은 message에 원문 ID를 복사합니다. 새 스레드는 사용자 지정 원문이 없으면 message를 생략하세요. 제목, 문안이나 이모지를 사용자가 지정하면 그대로 사용하세요.`
           : "조회 전용입니다. draft 도구는 사용할 수 없습니다.",
         summarizeForIssue &&
-          "이슈 초안 작성 단계에서 유사 이슈를 따로 확인합니다. 사용자가 기존 이슈와 대조를 요청한 경우에만 search_issues를 호출하세요. 이슈에 필요한 사실만 요약하고 개인 식별 정보는 제거하세요.",
+          "이슈 초안 작성 단계에서 유사 이슈를 따로 확인합니다. 사용자가 기존 이슈와 대조를 요청한 경우에만 search_issues를 호출하세요. 관련 메시지를 찾으면 같은 대화를 다시 읽지 말고 즉시 사실만 요약하세요. 이슈 작성은 다음 단계에서 처리합니다. 개인 식별 정보는 제거하세요.",
       ]
         .filter(Boolean)
         .join(" ");
@@ -208,21 +208,22 @@ export async function discordChat(
         sources,
         complete,
       });
-      const summarize = async (reason = "") => {
+      const summarize = async (reason = "", finishDraft = false) => {
         if (!evidence.length) return finish(reason);
         step("확인한 자료로 답변 정리");
         const text = await ask(
           answerRules +
+            (finishDraft
+              ? " 이슈 초안에 필요한 사실만 요약하세요. 개인 식별 정보와 원문은 제외하세요."
+              : "") +
             " 추가 도구 호출 없이 확보한 자료로만 답하고 확인하지 못한 부분은 명시하세요. JSON은 출력하지 마세요.",
           [today, "이번 요청에서 확인한 자료", ...evidence].join("\n"),
           24500,
           900,
         );
-        return finish(
-          text.startsWith("{") || text.startsWith("```json")
-            ? reason || "어떤 자료를 정리할까요?"
-            : [text, reason].filter(Boolean).join("\n\n"),
-        );
+        if (text.startsWith("{") || text.startsWith("```json") || /\{\s*"name"\s*:/.test(text))
+          return finish(reason || "어떤 자료를 정리할까요?");
+        return finish([text, reason].filter(Boolean).join("\n\n"), finishDraft);
       };
       const maxCalls = 5;
       let searchFeedback = "";
@@ -277,7 +278,11 @@ export async function discordChat(
           next.name,
           Object.entries(args).sort(([a], [b]) => a.localeCompare(b)),
         ]);
-        if (seen.has(key)) return summarize("같은 조회를 반복하지 않고 확인한 범위만 정리했어요.");
+        if (seen.has(key))
+          return summarize(
+            "같은 조회를 반복하지 않고 확인한 범위만 정리했어요.",
+            summarizeForIssue && next.name === "read_messages" && !searchFeedback,
+          );
         seen.add(key);
         if (next.name === "recall_sources") {
           if (!recall || turn !== 0 || Object.keys(args).length)
@@ -418,7 +423,7 @@ export async function discordChat(
                   title: `${marker}Discord · ${m.author.username} · ${m.timestamp?.slice(0, 10) ?? "예시"}`,
                   url: discordLink(m.channel_id, m.id),
                 });
-                return `[${n}] ${JSON.stringify({ ...m, content: m.content.slice(0, Math.min(600, Math.floor(4500 / rows.length))) })}`;
+                return `[${n}] ${JSON.stringify({ ...m, author: summarizeForIssue ? undefined : m.author, content: m.content.slice(0, Math.min(600, Math.floor(4500 / rows.length))) })}`;
               })
               .join("\n"),
           );

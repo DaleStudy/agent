@@ -293,3 +293,92 @@ it("prepares an explicit PR through public git when the anonymous API quota is e
   expect(fetcher).not.toHaveBeenCalled();
   expect(JSON.parse(sandbox.run.mock.calls[0][0])).toEqual({ action: "clone", repo: "skills" });
 });
+
+const channel = "1280152682044063837";
+const request = "디자인시스템 채널의 최근 공지에 맞춰 DaleStudy/skills 안내를 갱신해 줘.";
+const facts = { facts: [{ text: "버튼 포커스를 개선합니다.", source: 1 }] };
+it("binds a researched change to the requested repo and only the cited sources across revisions", async () => {
+  const { ask, answers, run, edit } = fixture();
+  answers.splice(
+    0,
+    1,
+    { intent: "pr", repo: "other", research: true },
+    { channels: [channel] },
+    facts,
+  );
+  const result = await ask(request);
+  expect(result.issue).toMatchObject({
+    repo: "skills",
+    state: "ready",
+    pull: { test: { passed: true } },
+  });
+  expect(result.text).toContain("버튼 포커스를 개선합니다. [1]");
+  expect(result.sources).toHaveLength(1);
+  expect(result.sources[0].url).toContain(channel);
+  expect(JSON.stringify(run.mock.calls.slice(-2))).not.toMatch(/민지|진우|테두리가 사라져요/);
+  expect(JSON.stringify(run.mock.calls.at(-1))).toContain("버튼 포커스를 개선합니다.");
+  answers.push({ paths: ["README.md"] }, edit);
+  const revised = await ask("제목을 수정해 줘", [{ ...result, role: "assistant", id: "prev" }]);
+  expect(revised.sources).toEqual(result.sources);
+  expect(revised.issue?.revision).not.toBe(result.issue?.revision);
+});
+
+it.each([
+  { channels: ["1229860988170403901"] },
+  { channels: ["999999999999999999"] },
+  { channels: [] },
+])("does not switch away from a named channel: %o", async (choice) => {
+  const { ask, answers, sandbox } = fixture();
+  answers.splice(1, 0, choice);
+  expect((await ask(request)).issue).toBeUndefined();
+  expect(sandbox.run).not.toHaveBeenCalled();
+});
+it.each([
+  { facts: [{ text: "근거 없음", source: 9 }] },
+  { facts: [{ text: "담당자 민지", source: 1 }] },
+  { facts: [{ text: "연락처 a@b.test", source: 1 }] },
+  { facts: [{ text: "id 123456789012345678", source: 1 }] },
+  { question: "공지가 충돌합니다. 어느 내용이 맞나요?", sources: [1, 2] },
+  { name: "draft_message", arguments: { body: "게시해" } },
+])("stops before sandbox when evidence is unusable: %o", async (finding) => {
+  const { ask, answers, sandbox } = fixture();
+  answers.splice(1, 0, { channels: [channel] }, finding);
+  expect((await ask(request)).issue).toBeUndefined();
+  expect(sandbox.run).not.toHaveBeenCalled();
+});
+
+it("restricts linked evidence to one message and blocks leaks into a public patch", async () => {
+  const { ask, answers, run, edit, data } = fixture();
+  answers.splice(1, 0, facts);
+  edit.body = "see https://discord.com/channels/1234/5678";
+  const result = await ask(
+    "https://discord.com/channels/775115965964222492/1280152682044063837/100000000000000101 이 내용을 보고 DaleStudy/skills 안내를 수정해 줘",
+  );
+  expect(JSON.stringify(run.mock.calls[1])).not.toContain("접근성 테스트");
+  expect(result.text).toContain("원문 링크");
+  expect(data.size).toBe(0);
+});
+
+it("keeps an explicit read-only request out of PR preparation", async () => {
+  const { ask, answers, sandbox } = fixture();
+  answers.splice(0, answers.length, { name: "read_messages", arguments: { channel } }, "요약 [1]");
+  const result = await ask(
+    "Discord 디자인시스템 채널의 최근 대화를 보고 PR은 만들지 말고 업데이트할 부분을 요약만 해 줘",
+  );
+  expect(result.issue).toBeUndefined();
+  expect(sandbox.run).not.toHaveBeenCalled();
+});
+
+it("keeps the tested research patch when a repair cannot match the file", async () => {
+  const { ask, answers, test, edit } = fixture();
+  test.passed = false;
+  test.output = "build missing";
+  answers.splice(1, 0, { channels: [channel] }, facts);
+  answers.push(
+    { paths: ["README.md"] },
+    { ...edit, edits: [{ path: "README.md", old: "missing", new: "X" }] },
+  );
+  const result = await ask(request);
+  expect(result.issue?.pull).toMatchObject({ diff: "-A\n+B", test });
+  expect(result.sources).toHaveLength(1);
+});

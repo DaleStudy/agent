@@ -701,3 +701,15 @@ it("keeps the filtered count and its meaning when summarizing a repeated forum r
   expect(JSON.stringify(run.mock.calls.at(-1))).toContain("작성자·봇 제외 댓글 2개");
   expect(JSON.stringify(run.mock.calls.at(-1))).toContain("첫 글을 공유합니다");
 });
+
+it("continues the duplicate check after the model repeats a successful message read", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ items: [{ number: 12, title: "기존 이슈" }] }));
+  vi.stubGlobal("fetch", fetcher);
+  const { ask } = planner(messagesTool, messagesTool, "포커스 문제 [1]");
+  const result = await ask(draftPrompt);
+  expect(result.issue).toMatchObject({ state: "duplicate", draftOnly: true });
+  expect(result.sources[0].url).toContain("/issues/12");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});

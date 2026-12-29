@@ -18,6 +18,12 @@ export const tool = z.enum([
   "recall_sources",
   "prepare_batch",
   "eligibility",
+  "clone",
+  "list",
+  "read",
+  "edit",
+  "snapshot",
+  "test",
   "other",
 ]);
 const count = z.int().nonnegative();
@@ -33,7 +39,7 @@ const row = z.strictObject({
 export type Row = z.infer<typeof row>;
 export const report = z
   .strictObject({
-    version: z.literal(1),
+    version: z.literal(2),
     mode: z.enum(["offline", "live"]),
     setting: z.enum(["default", "zero"]),
     rows: z.array(row).min(1),
