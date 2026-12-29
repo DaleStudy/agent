@@ -7,15 +7,19 @@ import { member } from "./discord-permissions";
 export type DiscordEnv = {
   DB: D1Database;
   PREVIEW?: string;
-  DISCORD_TOKEN?: string;
+  DISCORD?: Fetcher | string;
+  DISCORD_READ?: Fetcher;
   DISCORD_CLIENT_ID?: string;
   DISCORD_RESEARCH_CHANNEL?: string;
 };
-const callback = "https://agent.dalestudy.com/api/discord/callback";
+export const previewOrigin = (pr: string) =>
+  `https://dalestudy-agent-pr-${pr}.dalestudy.workers.dev`;
+export const callback = "https://agent.dalestudy.com/api/discord/callback";
+export const canLink = (env: DiscordEnv) =>
+  env.PREVIEW === "true" || (!!env.DISCORD && id.safeParse(env.DISCORD_CLIENT_ID).success);
 export const enabled = (env: DiscordEnv) =>
   env.PREVIEW === "true" ||
-  (!!env.DISCORD_TOKEN &&
-    id.safeParse(env.DISCORD_CLIENT_ID).success &&
+  (canLink(env) &&
     (env.DISCORD_RESEARCH_CHANNEL === "all" || id.safeParse(env.DISCORD_RESEARCH_CHANNEL).success));
 export function linked(db: D1Database, owner: string) {
   return db
@@ -47,9 +51,9 @@ const redirect = (result: string) =>
     },
   });
 
-async function identify(code: string, client: string, verifier: string, token: string) {
+async function identify(code: string, client: string, verifier: string, token: string | Fetcher) {
   const options = {
-    redirect: "error",
+    redirect: "manual",
     cache: "no-store",
     signal: AbortSignal.timeout(12000),
   } as const;
@@ -83,7 +87,12 @@ async function identify(code: string, client: string, verifier: string, token: s
   if (current.user.id !== user.id) throw new Error();
   return user.id;
 }
-export async function discordLinkRoute(request: Request, env: DiscordEnv, owner: string) {
+export async function discordLinkRoute(
+  request: Request,
+  env: DiscordEnv,
+  owner: string,
+  pr?: string,
+) {
   const { pathname, origin, searchParams } = new URL(request.url);
   const db = env.DB;
   const post = request.method === "POST";
@@ -99,7 +108,7 @@ export async function discordLinkRoute(request: Request, env: DiscordEnv, owner:
       return json({});
     }
     const start = post && pathname === "/api/discord/link";
-    if (!enabled(env) || (!start && !returning) || (await linked(db, owner))) return fail();
+    if (!canLink(env) || (!start && !returning) || (await linked(db, owner))) return fail();
     if (env.PREVIEW === "true") {
       if (!start) return fail();
       const { account } = z
@@ -116,15 +125,15 @@ export async function discordLinkRoute(request: Request, env: DiscordEnv, owner:
       ?.split(/;\s*/)
       .find((s) => s.startsWith("__Host-session="));
     if (
-      `${origin}/api/discord/callback` !== callback ||
+      (pr ? origin !== previewOrigin(pr) : `${origin}/api/discord/callback` !== callback) ||
       !cookie ||
       !env.DISCORD_CLIENT_ID ||
-      !env.DISCORD_TOKEN
+      !env.DISCORD
     )
       return fail();
     const binding = await digest(cookie);
     if (start) {
-      const state = random(),
+      const state = (pr ? `${pr}-` : "") + random(),
         verifier = random();
       await db
         .prepare(
@@ -155,17 +164,12 @@ export async function discordLinkRoute(request: Request, env: DiscordEnv, owner:
     try {
       const code = searchParams.get("code");
       if (!code || searchParams.has("error")) return redirect("cancelled");
-      const account = await identify(
-        code,
-        env.DISCORD_CLIENT_ID,
-        pending.verifier,
-        env.DISCORD_TOKEN,
-      );
+      const account = await identify(code, env.DISCORD_CLIENT_ID, pending.verifier, env.DISCORD);
       const result = await db
         .prepare(
           "INSERT OR IGNORE INTO discord_links(owner,member,version) SELECT owner,?,? FROM discord_states WHERE owner=? AND state=? AND expires>? RETURNING owner",
         )
-        .bind(account, crypto.randomUUID(), owner, state, Date.now())
+        .bind(pr ? `pr-${pr}:${account}` : account, crypto.randomUUID(), owner, state, Date.now())
         .first();
       return result ? redirect("linked") : fail();
     } finally {

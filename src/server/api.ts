@@ -7,7 +7,8 @@ import { type AuthEnv, authenticate, authRoute, type Identity, issueToken } from
 import { publicRequest, selectFacts } from "./disclosure";
 import { Discord, DiscordDenied, postDiscord } from "./discord";
 import { ThreadCreated } from "./discord-actions";
-import { discordLinkRoute, enabled, linked } from "./discord-link";
+import { canLink, discordLinkRoute, enabled, linked } from "./discord-link";
+import { loginFor, previewAccount, previewCallback } from "./discord-preview";
 import { DiscordScope } from "./discord-scope";
 import { fileKey, type Upload, uploads } from "./files";
 import { githubAs } from "./github-user";
@@ -19,7 +20,8 @@ import { Store } from "./store";
 
 type Resources = {
   DB: D1Database;
-  DISCORD_TOKEN?: string;
+  DISCORD?: Fetcher;
+  DISCORD_READ?: Fetcher;
   DISCORD_CLIENT_ID?: string;
   DISCORD_RESEARCH_CHANNEL?: string;
   AI: Ai;
@@ -66,13 +68,32 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
     if (env.PREVIEW === "true") return env.LOGIN.fetch(request, { redirect: "manual" });
     return authRoute(request, env);
   }
+  if (env.PREVIEW !== "true" && pathname === "/api/discord/callback") {
+    const relay = await previewCallback(request, env.DB);
+    if (relay) return relay;
+  }
   const user = await identity(request, env);
   if (!user) return error(401, "로그인이 필요합니다.");
   const owner = user.id;
   const store = new Store(env.DB);
-  if (pathname.startsWith("/api/discord/")) return discordLinkRoute(request, env, owner);
+  const login = loginFor(request);
+  const service = env.PREVIEW === "true" ? env.DISCORD_READ : undefined;
+  if (pathname.startsWith("/api/discord/")) {
+    if (service) {
+      const local = await linked(env.DB, owner);
+      const virtual =
+        post &&
+        pathname === "/api/discord/link" &&
+        new URL(request.url).searchParams.has("virtual");
+      if (!local && !virtual) return service.fetch(request, { redirect: "manual" });
+      if (virtual && (await previewAccount(service, login)).account)
+        return error(409, "기존 연결을 해제해 주세요.");
+    }
+    return discordLinkRoute(request, env, owner);
+  }
   const denied = () => error(409, "Discord 계정 연결과 채널 열람 권한을 확인해 주세요.");
-  const scopeFor = (id: string) => new DiscordScope(env, id, owner, AbortSignal.timeout(90000));
+  const scopeFor = (id: string) =>
+    new DiscordScope(env, id, owner, AbortSignal.timeout(90000), login);
   if (pathname.startsWith("/api/admin")) {
     if (!user.admin) return error(403, "관리자 권한이 필요합니다.");
     if (pathname === "/api/admin" && request.method === "GET") return json(await store.dashboard());
@@ -101,12 +122,20 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
     });
   }
   if (pathname === "/api/sessions") {
-    const account = await linked(env.DB, owner);
+    const local = await linked(env.DB, owner);
+    const live =
+      service && !local ? await previewAccount(service, login).catch(() => null) : undefined;
+    const account = local ?? live?.account;
+    const canResearch = service && !local ? !!live?.canResearch : enabled(env);
     if (post) {
       const restricted = new URL(request.url).searchParams.has("private");
-      if (restricted && (!account || !enabled(env))) return denied();
+      if (restricted && (!account || !canResearch)) return denied();
       return json(
-        await store.create(owner, user.login, restricted ? account?.version : undefined),
+        await store.create(
+          owner,
+          user.login,
+          restricted && account ? (live ? "live:" : "") + account.version : undefined,
+        ),
         201,
       );
     }
@@ -120,14 +149,17 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
       store.usage(owner),
     ]);
     return json({
-      canLink: enabled(env),
+      canLink: canLink(env),
+      canResearch,
+      liveDiscord: !!service,
+      liveLink: !!live?.canLink,
       discordAccount: env.PREVIEW === "true" ? account?.member.split(":")[0] : account?.member,
       login: user.login,
       admin: user.admin === true,
       sessions,
       ...usage,
       preview: env.PREVIEW === "true",
-      discord: env.PREVIEW === "true" || !!env.DISCORD_TOKEN,
+      discord: env.PREVIEW === "true" || !!env.DISCORD,
     });
   }
   const file = pathname.match(/^\/api\/sessions\/([a-f0-9-]{36})\/files\/([a-f0-9-]{36})$/);
@@ -229,7 +261,7 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
           : async () => {
               throw new Error();
             },
-        () => new Discord({ preview, token: env.DISCORD_TOKEN }, signal),
+        () => new Discord({ preview, token: env.DISCORD }, signal),
       );
       const accepted = await decideBatch(
         issue,
@@ -277,7 +309,7 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
         return new Response(null, { status: 202 });
       }
       const simulated = env.PREVIEW === "true";
-      if (!cancel && (Date.now() - current.updated > 900000 || (!simulated && !env.DISCORD_TOKEN)))
+      if (!cancel && (Date.now() - current.updated > 900000 || (!simulated && !env.DISCORD)))
         return error(409, "승인 기한 또는 Discord 연결을 확인한 뒤 새 검토안을 요청해 주세요.");
       const claim: IssueProposal = { ...issue, state: cancel ? "cancelled" : "publishing" };
       if (!(await store.transition(id, current.id, issue, claim))) return conflict();
@@ -287,7 +319,7 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
       }
       let result: IssueProposal;
       try {
-        const sent = simulated ? undefined : await postDiscord(issue, env.DISCORD_TOKEN as string);
+        const sent = simulated ? undefined : await postDiscord(issue, env.DISCORD as Fetcher);
         result = { ...claim, state: "published", simulated, discord: { ...issue.discord, sent } };
       } catch (err) {
         result =
@@ -445,14 +477,7 @@ export async function api(request: Request, env: Bindings): Promise<Response> {
       files,
       retryOf,
       user.catalog,
-      {
-        origin,
-        cookie:
-          request.headers
-            .get("cookie")
-            ?.split(/;\s*/)
-            .find((value) => value.startsWith("__Host-session=")) ?? "",
-      },
+      login,
       release,
     );
     if (result === "limit")

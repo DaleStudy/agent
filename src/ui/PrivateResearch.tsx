@@ -20,7 +20,11 @@ export function DiscordAccount({ overview, refresh }: { overview: Overview; refr
     setError("");
     try {
       const result = await request<{ url?: string }>(
-        account ? "/api/discord/unlink" : "/api/discord/link",
+        account
+          ? "/api/discord/unlink"
+          : choice
+            ? "/api/discord/link?virtual"
+            : "/api/discord/link",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -42,11 +46,11 @@ export function DiscordAccount({ overview, refresh }: { overview: Overview; refr
         <>
           <small>
             Discord ·{" "}
-            {overview.preview
-              ? account === "allowed"
-                ? "가상 운영진"
-                : "가상 일반 회원"
-              : account}
+            {account === "allowed"
+              ? "가상 운영진"
+              : account === "limited"
+                ? "가상 일반 회원"
+                : account}
           </small>
           <Button size="sm" variant="ghost" disabled={pending} onClick={() => connect()}>
             연결 해제
@@ -54,6 +58,11 @@ export function DiscordAccount({ overview, refresh }: { overview: Overview; refr
         </>
       ) : overview.preview ? (
         <>
+          {overview.liveLink && (
+            <Button size="sm" variant="outline" disabled={pending} onClick={() => connect()}>
+              Discord 계정 연결
+            </Button>
+          )}
           <small>가상 Discord 계정 연결</small>
           <Button size="sm" variant="outline" disabled={pending} onClick={() => connect("allowed")}>
             운영진
@@ -66,6 +75,9 @@ export function DiscordAccount({ overview, refresh }: { overview: Overview; refr
         <Button size="sm" variant="outline" disabled={pending} onClick={() => connect()}>
           Discord 계정 연결
         </Button>
+      )}
+      {account && !overview.canResearch && (
+        <small>실제 비공개 채널 조사는 아직 열리지 않았어요.</small>
       )}
       {error && <small role="alert">{error}</small>}
     </div>

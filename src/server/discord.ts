@@ -65,11 +65,24 @@ export const exampleRoom = "100000000000000991";
 export const exampleThread = "100000000000000992";
 export type Access = {
   preview: boolean;
-  token?: string;
+  token?: string | Fetcher;
+  remote?: DiscordTools["call"];
   reader?: string;
   channel?: string;
   beforeRead?: (room: string) => Promise<void>;
 };
+export function botFetch(token: string, url: string, init: RequestInit) {
+  return fetch(url, {
+    ...init,
+    headers: {
+      Authorization: `Bot ${token.trim()}`,
+      "Content-Type": "application/json",
+      "User-Agent": "DiscordBot (https://github.com/DaleStudy/agent, 1.0)",
+    },
+    redirect: "manual",
+    cache: "no-store",
+  });
+}
 export class Discord {
   private channels?: Channel[];
   private roleData?: unknown;
@@ -92,18 +105,17 @@ export class Discord {
   async request(path: string, body?: unknown, method = body ? "POST" : "GET") {
     if ((this.access.reader && method !== "GET") || this.access.preview || !this.access.token)
       throw new DiscordDenied();
-    const response = await fetch(`https://discord.com/api/v10${path}`, {
+    const bot = this.access.token;
+    const url = `https://discord.com/api/v10${path}`;
+    const init: RequestInit = {
       method,
-      headers: {
-        Authorization: `Bot ${this.access.token.trim()}`,
-        "Content-Type": "application/json",
-        "User-Agent": "DiscordBot (https://github.com/DaleStudy/agent, 1.0)",
-      },
       body: body ? JSON.stringify(body) : undefined,
       redirect: "manual",
       cache: "no-store",
       signal: AbortSignal.any([this.signal, AbortSignal.timeout(10000)]),
-    });
+    };
+    const response =
+      typeof bot === "string" ? await botFetch(bot, url, init) : await bot.fetch(url, init);
     if (!response.ok) {
       if (response.status === 404) throw new DiscordMissing();
       if (response.status === 401)
@@ -456,6 +468,13 @@ export async function withDiscord<T>(
       async call(name, args) {
         signal.throwIfAborted();
         if (!names.includes(name)) throw new DiscordDenied();
+        if (access.remote) {
+          if (access.reader && name === "read_messages") {
+            if (!access.beforeRead) throw new DiscordDenied();
+            await access.beforeRead(id.parse(args.channel));
+          }
+          return access.remote(name, args);
+        }
         const response = await client.callTool({ name, arguments: args });
         const block = response.content[0];
         if (response.isError || block?.type !== "text") {
@@ -472,7 +491,7 @@ export async function withDiscord<T>(
   }
 }
 
-export async function postDiscord(issue: IssueProposal, token: string) {
+export async function postDiscord(issue: IssueProposal, token: string | Fetcher) {
   const destination = target.parse(issue.discord);
   if (!issue.body || issue.body.length > 2000 || !issue.revision) throw new DiscordDenied();
   const discord = new Discord({ token, preview: false }, AbortSignal.timeout(30000));

@@ -11,7 +11,7 @@
 3. **새 작업 세션**에서 PR에 적힌 요청을 실행한다. 예를 들어 “디자인시스템 채널에서 논의한 버튼 문제와 해결 계획을 출처와 함께 요약해 줘”라고 요청하면 키보드 포커스 테두리 문제와 접근성 테스트 계획을 예시 대화에서 확인할 수 있다.
 4. 응답과 출처를 기대 결과와 비교한다. 게시 흐름을 바꿨다면 승인 전 변경안, 취소, 모의 실행 결과도 확인한다.
 
-미리보기에서 Workers AI와 GitHub 공개 자료 조회는 실제로 동작한다. Discord는 예시 데이터를 사용하고 GitHub와 Discord에 게시하는 작업은 모의 실행한다. 운영 환경과 별도로 PR마다 Worker, D1, R2 버킷, 세션과 Sandbox를 할당한다. Sandbox 컨테이너는 작업 직후 종료하지만 PR을 닫아도 배포 리소스는 자동 삭제되지 않는다.
+미리보기에서 Workers AI와 GitHub 공개 자료 조회는 실제로 동작한다. Discord 공개 채널과 공개 스레드도 실제로 조회한다. GitHub와 Discord에 게시하는 작업은 모의 실행한다. 운영 환경과 별도로 PR마다 Worker, D1, R2 버킷, 세션과 Sandbox를 할당한다. Sandbox 컨테이너는 작업 직후 종료하지만 PR을 닫아도 배포 리소스는 자동 삭제되지 않는다.
 
 ## 검증하기
 
@@ -78,6 +78,8 @@ PR 미리보기에서 **계정과 설정**을 열고 가상 운영진을 선택�
 
 `bun eval/private.ts`는 가상 Discord·GitHub·저장소에서 두 계정의 결과와 미승인 호출을 검사한다. `--live`는 [도구 평가](../eval/tools.md)와 같은 인증으로 모델만 실제 호출한다. 가입, 권한 회수, 관리자 열람, 연동 취소와 만료는 Worker 테스트에서 검사한다.
 
-운영용 OAuth 앱은 Discord Developer Portal의 DaleStudy 팀에 별도로 둔다. **Public Client**를 켜고 Redirects에 `https://agent.dalestudy.com/api/discord/callback`을 등록한다. GitHub 저장소 변수 `DISCORD_CLIENT_ID`에 앱 ID를 넣는다. 사용자 본인 확인에는 `identify`와 PKCE를 사용하며 봇을 추가로 설치할 필요가 없다.
+운영과 미리보기는 DaleStudy 앱을 함께 쓴다. Discord Developer Portal에서 **Public Client** 설정은 그대로 두고 Redirects에 `https://agent.dalestudy.com/api/discord/callback`을 등록한다. GitHub 저장소 변수 `DISCORD_CLIENT_ID`에 앱 ID를 넣는다. [PKCE](https://docs.discord.com/developers/topics/oauth2)와 `identify`로 본인을 확인하고 사용자 토큰은 저장하거나 갱신하지 않는다.
+
+`dalestudy-agent-discord`는 공개 주소가 없는 내부 Worker다. 운영은 `ProductionDiscord`를 통해 봇을 호출한다. PR에는 `PreviewDiscord`만 연결한다. 이 진입점은 로그인 Worker에서 해당 PR의 GitHub 운영진 자격을 다시 확인하고 Discord 조회와 초안 검토만 허용한다. 실제 계정 연결은 운영 D1에서 PR 번호별로 분리하며, 가상 계정과 대화 기록은 각 PR의 D1에 둔다. 최초 배포 시 [내부 Worker](../scripts/discord.sh)를 먼저 배포한다.
 
 운영 배포에서 `DISCORD_RESEARCH_CHANNEL`이 비어 있으면 비공개 조사를 차단한다. 합의한 테스트 채널 ID 하나를 지정하고 배포한 뒤 비민감 예시로 승인 직전 취소와 원격 변경이 없는지 확인한다. 검증 후 전체 허용 시에만 `all`로 바꾼다. 장애 시 변수를 지우고 다시 배포한다. 공개 세션은 이 설정에 의존하지 않는다.
