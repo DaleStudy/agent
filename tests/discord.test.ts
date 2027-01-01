@@ -195,7 +195,8 @@ it("uses Discord as evidence for a GitHub draft without passing message text to 
   expect(
     fetcher.mock.calls.every(
       ([url]) =>
-        url.startsWith("https://api.github.com/") && !decodeURIComponent(url).includes("키보드"),
+        /^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//.test(url) &&
+        !decodeURIComponent(url).includes("키보드"),
     ),
   ).toBe(true);
 });
