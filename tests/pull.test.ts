@@ -152,7 +152,7 @@ it("requires independent review for large patches, rejects a forged final versio
 
 it("resumes a lost commit response, opens one PR, and never pushes a followup onto someone else's head", async () => {
   const { ask, context, answers, edit, fetcher } = fixture();
-  const { decidePull } = await import("../src/server/pull-publish");
+  const { decidePull, disclosure } = await import("../src/server/pull-publish");
   let current = required((await ask("PR 만들어 줘")).issue);
   const { sha, branch } = required(current.pull);
   const head = "b".repeat(40);
@@ -197,6 +197,7 @@ it("resumes a lost commit response, opens one PR, and never pushes a followup on
       throw new Error("lost response");
     }
     writes.push("pr");
+    expect(input.body).toBe(`Update readme\n\n${disclosure}`);
     nodes.push({
       number: 3,
       headRefName: branch,
@@ -309,6 +310,7 @@ it("applies the organization PR rules only when writing the title and body", asy
   const [choose, propose] = run.mock.calls.slice(-2).map((call) => JSON.stringify(call));
   expect(propose).toContain("무엇을 왜 바꿨는지 적는다");
   expect(propose).toContain("orgRules");
+  expect(propose).toContain("AI 사용 표기는 게시할 때 Agent가 붙이니");
   expect(choose).not.toContain("무엇을 왜 바꿨는지 적는다");
 });
 
