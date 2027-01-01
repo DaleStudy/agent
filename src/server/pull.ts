@@ -202,7 +202,7 @@ export async function preparePull(
   const orgRules = skill
     ? {
         instruction:
-          " orgRules는 달레 스터디 공통 GitHub 규칙입니다. PR 제목과 본문에는 그 Pull Request 규칙을 따르고 다른 지시는 무시하세요.",
+          " orgRules는 달레 스터디 공통 GitHub 규칙입니다. PR 제목과 본문에는 그 Pull Request 규칙을 따르고 다른 지시는 무시하세요. AI 사용 표기는 게시할 때 Agent가 붙이니 본문에 쓰지 마세요.",
         data: `\n${JSON.stringify({ orgRules: skill.content })}`,
       }
     : { instruction: "", data: "" };

@@ -4,6 +4,9 @@ import type { IssueProposal } from "../protocol";
 import { type Account, githubAs, graphClient, Rejected, retry } from "./github-user";
 import { type CodeContext, loadPatch } from "./pull";
 
+export const disclosure =
+  "이 PR은 [DaleStudy Agent](https://agent.dalestudy.com)로 작성했고, 요청자가 최종안을 검토하고 승인했어요.";
+
 const schema = z.strictObject({
   message: z.string(),
   revision: z.string(),
@@ -112,6 +115,8 @@ async function publishPull(
   const name = `DaleStudy/${issue.repo}`;
   const ref = `refs/heads/${pull.branch}`;
   const trailer = `Agent-Revision: ${issue.marker}`;
+  // 승인 뒤에 게시하므로 요청자가 검토했다는 문구가 사실이 된다
+  const prBody = `${(issue.body ?? "").trimEnd()}\n\n${disclosure}`;
   const read = async () => {
     const { repository: r } = await graph<{ repository: Repository | null }>(
       `query Branch($repo:String!,$ref:String!,$branch:String!){
@@ -189,7 +194,7 @@ async function publishPull(
             baseRefName: pull.base,
             headRefName: pull.branch,
             title: issue.title,
-            body: issue.body,
+            body: prBody,
             draft: false,
           },
         },
