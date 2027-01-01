@@ -3,6 +3,7 @@ import type { Message } from "../src/protocol";
 import { research } from "../src/server/research";
 
 afterEach(() => vi.unstubAllGlobals());
+const skillUrl = "https://raw.githubusercontent.com/DaleStudy/skills/main/skills/github/SKILL.md";
 function required<T>(item: T | undefined): T {
   if (!item) throw new Error("missing value");
   return item;
@@ -278,7 +279,7 @@ it("can restore an approved preview for a review without rereading the org catal
   const reviewed = await ask("이 PR에 리뷰 반영해 줘", [
     { role: "assistant", text: "", id: "p", sources: [], issue },
   ]);
-  expect(fetcher).not.toHaveBeenCalled();
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([skillUrl]);
   expect(reviewed.issue?.pull).toMatchObject({ branch: issue.pull?.branch, followup: true });
   expect(sandbox.run.mock.calls.some(([v]) => JSON.parse(v).baseline === true)).toBe(true);
 });
@@ -290,8 +291,25 @@ it("prepares an explicit PR through public git when the anonymous API quota is e
   );
   const result = await ask("DaleStudy/skills 설명을 다듬는 PR 만들어 줘");
   expect(result.issue?.pull).toMatchObject({ base: "main", sha: "a".repeat(40) });
-  expect(fetcher).not.toHaveBeenCalled();
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([skillUrl]);
   expect(JSON.parse(sandbox.run.mock.calls[0][0])).toEqual({ action: "clone", repo: "skills" });
+});
+
+it("applies the organization PR rules only when writing the title and body", async () => {
+  const { ask, answers, fetcher, run } = fixture();
+  answers.shift();
+  const base = fetcher.getMockImplementation() as (url: string) => Promise<Response>;
+  fetcher.mockImplementation(async (url: string) =>
+    url === skillUrl
+      ? new Response("---\nname: github\n---\n\n## Pull Request\n\n무엇을 왜 바꿨는지 적는다")
+      : base(url),
+  );
+  const result = await ask("DaleStudy/skills 설명을 다듬는 PR 만들어 줘");
+  expect(result.issue?.pull).toBeDefined();
+  const [choose, propose] = run.mock.calls.slice(-2).map((call) => JSON.stringify(call));
+  expect(propose).toContain("무엇을 왜 바꿨는지 적는다");
+  expect(propose).toContain("orgRules");
+  expect(choose).not.toContain("무엇을 왜 바꿨는지 적는다");
 });
 
 const channel = "1280152682044063837";

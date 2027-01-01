@@ -107,6 +107,28 @@ it("uses repository fields first and asks for missing required answers only", as
     url: "https://github.com/DaleStudy/coffee/blob/main/CONTRIBUTING.md",
   });
 });
+it("follows the organization github skill and shows it as a source", async () => {
+  github({
+    "skills/skills/github/SKILL.md": "---\nname: github\n---\n\n# GitHub\n\n이슈는 짧게 쓴다",
+  });
+  const { send, run } = chat(
+    { intent: "draft", repo: "coffee", keywords: ["알림"] },
+    {
+      form: 0,
+      title: "알림 개선",
+      answers: { 배경: "배경", "할 일": "할 일", "완료 조건": "확인" },
+    },
+  );
+  const draft = await send("알림 개선 이슈 초안만");
+  expect(draft.issue).toMatchObject({ state: "draft" });
+  const prompt = JSON.stringify(run.mock.calls.at(-1));
+  expect(prompt).toContain("이슈는 짧게 쓴다");
+  expect(prompt).not.toContain("name: github");
+  expect(draft.sources).toContainEqual({
+    title: "skills/skills/github/SKILL.md",
+    url: "https://github.com/DaleStudy/skills/blob/main/skills/github/SKILL.md",
+  });
+});
 it("inherits the organization form unless a repository config overrides it", async () => {
   const files = { ".github/.github/ISSUE_TEMPLATE/bug.yaml": form };
   github(files);
