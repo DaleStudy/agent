@@ -3,13 +3,12 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 export default defineConfig(({ mode }) => ({
-  plugins: [
-    cloudflare({
-      configPath: process.env.WORKER_CONFIG,
-      remoteBindings: mode === "remote",
-      viteEnvironment: { name: "ssr" },
-    }),
-    tanstackStart(),
-    react(),
-  ],
+  plugins:
+    mode === "login" || mode === "discord"
+      ? [cloudflare()]
+      : [
+          cloudflare({ remoteBindings: mode === "remote", viteEnvironment: { name: "ssr" } }),
+          tanstackStart(),
+          react(),
+        ],
 }));

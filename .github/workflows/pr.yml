@@ -18,6 +18,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: bun run build
+      # 운영 설정(도메인, 컨테이너)을 병합 전에 검증한다
+      - run: bunx cf deploy --prebuilt --dry-run
       - run: bun run typecheck
       - run: bun run lint
       - run: bun run test
@@ -66,15 +68,14 @@ jobs:
       - name: Connect the bot only to the internal service
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: "94480614a6df7731f1e4491bdac5c440"
           DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
         run: |
           set -euo pipefail
           test -n "$DISCORD_TOKEN"
-          config=wrangler.discord.jsonc
-          existing=$(env -u DISCORD_TOKEN bunx wrangler secret list --config "$config" --format json)
+          worker=dalestudy-agent-discord
+          existing=$(env -u DISCORD_TOKEN bunx cf workers secrets list --worker "$worker")
           if ! jq -e 'any(.[]; .name=="DISCORD_TOKEN")' <<< "$existing" >/dev/null; then
-            printf '%s' "$DISCORD_TOKEN" | env -u DISCORD_TOKEN bunx wrangler secret put DISCORD_TOKEN --config "$config"
+            printf '%s' "$DISCORD_TOKEN" | env -u DISCORD_TOKEN bunx cf workers secrets update DISCORD_TOKEN --worker "$worker" --type secret_text
           fi
       - name: Migrate and deploy production
         env:

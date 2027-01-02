@@ -7,36 +7,27 @@ if [[ ! "$pr" =~ ^[1-9][0-9]{0,9}$ ]]; then
   exit 1
 fi
 
-export CLOUDFLARE_ACCOUNT_ID=94480614a6df7731f1e4491bdac5c440
+export PR_NUMBER=$pr
 name="dalestudy-agent-pr-$pr"
-if ! bunx wrangler d1 info "$name" --json >/dev/null; then
-  bunx wrangler d1 create "$name" --update-config=false
+d1() { bunx cf d1 list --name "$name" | jq -r --arg name "$name" '.[] | select(.name==$name) | .uuid'; }
+id=$(d1)
+if [[ -z "$id" ]]; then
+  bunx cf d1 create --name "$name" >/dev/null
+  id=$(d1)
 fi
-if ! bunx wrangler r2 bucket info "$name" >/dev/null; then
-  bunx wrangler r2 bucket create "$name"
+[[ -n "$id" ]]
+if ! bunx cf r2 buckets get "$name" >/dev/null; then
+  bunx cf r2 buckets create --name "$name" >/dev/null
 fi
-id=$(bunx wrangler d1 info "$name" --json | jq -er '.uuid')
-config="./wrangler.preview.$$.json"
-set -C
-jq --arg name "$name" --arg id "$id" '
-  .name=$name | .workers_dev=true | .preview_urls=false | .vars={PREVIEW:"true"} |
-  .r2_buckets=[{binding:"PATCHES",bucket_name:$name}] |
-  .services=[
-    {binding:"LOGIN",service:"dalestudy-agent-login",entrypoint:"PreviewLogin"},
-    {binding:"DISCORD_READ",service:"dalestudy-agent-discord",entrypoint:"PreviewDiscord"}
-  ] |
-  .d1_databases=[{binding:"DB", database_id:$id, database_name:$name, migrations_dir:"drizzle"}]
-' wrangler.jsonc > "$config"
-trap 'rm -- "$config"' EXIT
 
-bunx wrangler d1 migrations apply DB --config "$config" --remote
-env -u CLOUDFLARE_API_TOKEN WORKER_CONFIG="$config" bun run build
-jq -e --arg name "$name" --arg id "$id" '
-  .name==$name and .vars.PREVIEW=="true" and
-  .r2_buckets[0].bucket_name==$name and .containers[0].class_name=="Sandbox" and
-  (.d1_databases | length)==1 and .d1_databases[0].database_id==$id and
-  (.services | length)==2 and
-  .services[1]=={binding:"DISCORD_READ",service:"dalestudy-agent-discord",entrypoint:"PreviewDiscord"} and
-  .services[0].service=="dalestudy-agent-login" and .services[0].entrypoint=="PreviewLogin"
-' dist/server/wrangler.json >/dev/null
-bunx wrangler deploy --config dist/server/wrangler.json
+bunx cf d1 migrations apply "$id" --dir drizzle
+env -u CLOUDFLARE_API_TOKEN bun run build --mode pr
+jq -e --arg name "$name" '
+  .name==$name and .workersDev==true and .previewUrls==false and .env.PREVIEW.value=="true" and
+  .env.DB=={type:"d1",name:$name} and .env.PATCHES=={type:"r2",name:$name} and
+  .exports.Sandbox.container==($name+"-sandbox") and
+  .env.LOGIN=={type:"worker",worker:"dalestudy-agent-login",exportName:"PreviewLogin"} and
+  .env.DISCORD_READ=={type:"worker",worker:"dalestudy-agent-discord",exportName:"PreviewDiscord"} and
+  .env.DISCORD==null and .domains==null
+' .cloudflare/output/v1/workers/default/worker.config.json >/dev/null
+bunx cf deploy --prebuilt
