@@ -15,7 +15,7 @@
 
 ## 검증하기
 
-[Bun](https://bun.sh/)과 Git을 설치한다. Sandbox 테스트에는 Python 3가 필요하다. 기본 테스트에는 운영진 계정, API 키, Docker가 필요하지 않다.
+[Bun](https://bun.sh/)과 Git을 설치한다. Sandbox 테스트에는 Python 3가 필요하다. 기본 테스트에는 운영진 계정, API 키, Docker가 필요하지 않다. 빌드는 Sandbox 컨테이너 이미지도 만들므로 Docker 엔진과 Buildx가 필요하다.
 
 저장소 루트에서 [CI](../.github/workflows/pr.yml)와 같은 순서로 검사한다. 새로 복제했다면 타입 검사 전에 빌드를 실행해 라우트 트리를 생성한다.
 
@@ -32,7 +32,7 @@ Vitest에서 GitHub와 모델 호출을 모의하고 Cloudflare 로컬 런타임
 
 도구 선택이나 프롬프트를 바꿨다면 [평가 사례](../eval/cases.ts)를 추가하고 [도구 사용 평가](../eval/tools.md)를 실행한다. 기본 명령인 `bun run eval:tools`는 예시 데이터와 미리 기록한 모델 응답을 재생한다.
 
-배포 구성을 바꿨다면 빌드 후 `bunx wrangler deploy --dry-run`으로 번들을 확인한다.
+배포 구성은 [`cloudflare.config.ts`](../cloudflare.config.ts)에 있다. 바꿨다면 빌드 후 `bunx cf deploy --prebuilt --dry-run`으로 운영 설정을 확인한다. PR 미리보기 설정은 `PR_NUMBER=<PR 번호> bun run build --mode pr`로 빌드해 확인한다.
 
 ## 로컬에서 실행하기
 
@@ -52,13 +52,13 @@ bun run dev
 
 ## 미리보기 배포 설정
 
-Sandbox를 포함한 배포에는 Docker Buildx와 Cloudflare Containers, R2 접근 권한이 필요하다. 자동 배포에는 저장소 변수 `WORKERS_SUBDOMAIN=dalestudy`와 조직의 Actions 시크릿 `CLOUDFLARE_API_TOKEN` 접근 권한이 필요하다. 로컬에서는 Wrangler에 로그인하고 jq를 설치한 뒤 검토한 커밋에서 `bun run preview <PR 번호>`를 실행한다.
+Sandbox를 포함한 배포에는 Docker Buildx와 Cloudflare Containers, R2 접근 권한이 필요하다. 자동 배포에는 저장소 변수 `WORKERS_SUBDOMAIN=dalestudy`와 조직의 Actions 시크릿 `CLOUDFLARE_API_TOKEN` 접근 권한이 필요하다. 로컬에서는 `bunx cf auth login`으로 로그인하고 jq를 설치한 뒤 검토한 커밋에서 `bun run preview <PR 번호>`를 실행한다.
 
 ### 미리보기 로그인
 
 GitHub App에는 `https://dalestudy-agent-login.dalestudy.workers.dev/auth/callback` 하나를 미리보기용 콜백으로 등록한다. 로그인 Worker는 PR 번호로 복귀 주소를 만들고 해당 PR의 호스트에 묶인 쿠키로 OAuth 상태를 검증한다. 공개 콜백은 로그인 코드와 상태만 전달한다. 토큰 교환과 운영진 확인은 서비스 바인딩 `LOGIN`으로만 호출한다.
 
-로그인 Worker는 신뢰하는 커밋에서 `bunx wrangler deploy --config wrangler.login.jsonc`로 따로 배포한다. 위 로그인 설정 세 개는 이 Worker의 시크릿으로만 등록한다. 세션 키는 운영과 구분한다. PR Worker에는 복호화 키나 GitHub App 자격 증명을 넣지 않는다.
+로그인 Worker는 신뢰하는 커밋에서 `bun run build --mode login && bunx cf deploy --prebuilt`로 따로 배포한다. 위 로그인 설정 세 개는 이 Worker의 시크릿으로만 등록한다. 세션 키는 운영과 구분한다. PR Worker에는 복호화 키나 GitHub App 자격 증명을 넣지 않는다.
 
 ## 운영 배포
 

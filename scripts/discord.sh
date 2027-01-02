@@ -1,14 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export CLOUDFLARE_ACCOUNT_ID=94480614a6df7731f1e4491bdac5c440
-id=$(bunx wrangler d1 info dalestudy-agent --json | jq -er '.uuid')
-config="./wrangler.discord.$$.json"
-set -C
-jq --arg id "$id" --arg client "${DISCORD_CLIENT_ID:-}" '
-  .d1_databases[0].database_id=$id |
-  if ($client|test("^[0-9]{15,20}$")) then
-    .vars={DISCORD_CLIENT_ID:$client}
-  else . end
-' wrangler.discord.jsonc > "$config"
-trap 'rm -- "$config"' EXIT
-bunx wrangler deploy --config "$config"
+env -u CLOUDFLARE_API_TOKEN bun run build --mode discord
+jq -e '
+  .name=="dalestudy-agent-discord" and .workersDev==false and .previewUrls==false and
+  .env.DB=={type:"d1",name:"dalestudy-agent"} and
+  .env.LOGIN=={type:"worker",worker:"dalestudy-agent-login",exportName:"PreviewLogin"}
+' .cloudflare/output/v1/workers/default/worker.config.json >/dev/null
+bunx cf deploy --prebuilt
